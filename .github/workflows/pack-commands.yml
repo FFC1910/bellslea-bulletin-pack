@@ -1,6 +1,8 @@
 name: Data pack commands
 
 # Comment on a "Bulletin <n> data pack ready" issue:
+#   rebuild                build the pack again (after adding a report or override, or if a
+#                          site couldn't be read the first time)
 #   reroll                 pick a different history final
 #   icon 729               fill the Broch Icons panel for archive player 729
 #   icon https://thebrocharchive.co.uk/player.php?id=729   (a player link works too)
@@ -32,7 +34,10 @@ jobs:
           ISSUE=$(printf '%s' "$TITLE" | sed -n 's/^Bulletin \([0-9][0-9]*\) data pack ready$/\1/p')
           if [ -z "$ISSUE" ]; then echo "Couldn't read the issue number from: $TITLE"; exit 0; fi
           TEXT=$(printf '%s' "$BODY" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
-          if [ "$TEXT" = "reroll" ]; then
+          if [ "$TEXT" = "rebuild" ]; then
+            gh workflow run datapack.yml --repo "$GITHUB_REPOSITORY" -f issue="$ISSUE"
+            MSG="Rebuilding the pack; the zip and checklist will update in a few minutes."
+          elif [ "$TEXT" = "reroll" ]; then
             gh workflow run datapack.yml --repo "$GITHUB_REPOSITORY" -f issue="$ISSUE" -f reroll=true
             MSG="Picking another history final; the pack and checklist will update in a few minutes."
           elif printf '%s' "$TEXT" | grep -qE '^icon '; then

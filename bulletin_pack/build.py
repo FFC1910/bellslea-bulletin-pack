@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import time
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -270,11 +271,24 @@ def apply_overrides(pack: Path, issue: int) -> list[str]:
 _ARCHIVE_CACHE: dict[str, bytes] = {}
 
 
+ARCHIVE_RETRY_WAITS = (60, 180)  # seconds; the archive's bot check sometimes clears after a pause
+
+
 def archive_page(url: str, offline: dict[str, Any]) -> str:
     if url in offline:
         return offline[url]
     if url not in _ARCHIVE_CACHE:
-        _ARCHIVE_CACHE[url] = archive_http.fetch(url)
+        waits = list(ARCHIVE_RETRY_WAITS) if not offline else []
+        while True:
+            try:
+                _ARCHIVE_CACHE[url] = archive_http.fetch(url)
+                break
+            except archive_http.ArchiveFetchError as exc:
+                if not waits or "bot check" not in str(exc):
+                    raise
+                wait = waits.pop(0)
+                print(f"The archive showed a bot check; trying again in {wait} seconds.", flush=True)
+                time.sleep(wait)
     return _ARCHIVE_CACHE[url].decode("utf-8", "ignore")
 
 
@@ -297,7 +311,8 @@ def pick_history(plan: dict[str, Any], config: dict[str, Any], pack: Path,
         url = history.MATCH_URL.format(pick["match_id"])
         feature = history.feature(pick, history.parse_match(archive_page(url, offline)))
     except Exception as exc:  # noqa: BLE001
-        return None, f"Couldn't pick the history final from the archive ({str(exc)[:150]})."
+        return None, (f"Couldn't pick the history final from the archive ({str(exc)[:150]}). "
+                      "Comment `rebuild` on this issue to try again later.")
     h["match_id"] = pick["match_id"]
     feature["photo_img"] = ""
     if feature["photo_url"] and not offline:
@@ -333,7 +348,8 @@ def build_icon(plan: dict[str, Any], config: dict[str, Any], pack: Path,
                 scorers[mid] = []
         groups, milestones = icon.honours_and_milestones(player, seasons, scorers)
     except Exception as exc:  # noqa: BLE001
-        return None, None, f"Couldn't read archive player {pid} ({str(exc)[:150]})."
+        return None, None, (f"Couldn't read archive player {pid} ({str(exc)[:150]}). "
+                            "Comment `rebuild` on this issue to try again later.")
     photo_img = ""
     if not offline:
         try:
@@ -443,8 +459,8 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
           "(skip if the Google Drive delivery is set up). Keep any photos you've already saved there.",
           "2. Open each template in `templates`, refresh its data source in the Data Merge Manager, and Generate.",
           "3. Copy the generated pages into this issue's copy of `Magazine_MASTER.afpub`.", "",
-          "To change anything in the pack, commit to `overrides/" + str(issue) + "/` and re-run the "
-          "*Bulletin data pack* workflow with this issue number.", ""]
+          "To change anything in the pack, commit to `overrides/" + str(issue) + "/`, then comment `rebuild` "
+          "on this issue.", ""]
     return "\n".join(L)
 
 

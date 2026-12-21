@@ -149,8 +149,9 @@ No AI service is called; the checks are plain comparisons with the match data.
 
 ## Changing a pack
 
-Put files in `overrides/<issue>/` (see `overrides/README.md`), then run the *Bulletin data
-pack* workflow by hand with the issue number.
+Put files in `overrides/<issue>/` (see `overrides/README.md`), then comment `rebuild` on the
+pack's issue. `rebuild` is also the way to retry if a site (the archive, say) couldn't be read
+the first time.
 
 **Preview:** run the workflow by hand with *preview* ticked. It builds the latest month as
 it stands and puts the pack on the run page under Artifacts. It opens no issue, makes no
