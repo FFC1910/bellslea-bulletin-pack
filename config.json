@@ -13,5 +13,17 @@
   "matchday_repo": "FFC1910/broch-matchday-bot",
   "back_issues_skip": [
     35
+  ],
+  "cover_columnists": [
+    "MICHAEL MURRAY",
+    "MARK COWIE",
+    "KIERAN SIMPSON",
+    "MATTHEW WEST",
+    "MICHAEL McLEAN"
+  ],
+  "cover_fixed": [
+    "MATCH ACTION",
+    "PREVIEWS",
+    "SEASON SPOTLIGHT"
   ]
 }

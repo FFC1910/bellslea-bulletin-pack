@@ -51,6 +51,14 @@ the site's wording differs from yours, add it to `workbook_competitions` in `con
 (for example `"Aberdeenshire Cup (2nd)": "Aberdeenshire Cup QF"`). The U21 and U18 tables
 are the ones Brochfax reads from your COMET Live screenshots.
 
+## Cover lines
+
+A **Cover** sheet (and `text/cover.txt`) with the issue number and month, a draft history
+headline and sub-line ("HIGHLAND LEAGUE CUP TRIUMPH" / "A LOOK BACK TO THE 2006 HIGHLAND LEAGUE
+CUP FINAL"), BROCH ICONS with the player's name, and the regular Match Action / Previews / Season
+Spotlight and columnists blocks (`cover_fixed` and `cover_columnists` in `config.json`). Your
+own feature headlines are added by hand. The same lines are in `issue.csv`.
+
 ## Back issues
 
 The covers of the three issues before this one go in the pack as `photos/back_issue_<n>.jpg`,

@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import archive_http  # noqa: E402
 import bbc  # noqa: E402
+import cover  # noqa: E402
 import covers  # noqa: E402
 import external  # noqa: E402
 import factcheck  # noqa: E402
@@ -443,6 +444,8 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
         L += ["- [ ] No player chosen. Comment `icon <archive number or player link>` on this issue "
               "(for example `icon 729` for Marc Dickson) and the panel is filled in.", ""]
     L += ["## Drafts to edit", "",
+          "- [ ] Cover lines: issue, month, history headline, Broch Icons and the regular blocks on the Cover "
+          "sheet and `text/cover.txt`; add your own feature headlines",
           "- [ ] Openers: a line for the whole run and one per game, top of the Match Action sheet and "
           "`text/openers.txt`",
           "- [ ] Highland League round-up: draft paragraph, results and the table's movement on the Round-up "
@@ -591,9 +594,12 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     title = f"LEAGUE TABLE: BEGINNING OF {plan['month_label'].split()[0]}"
     write_csv(pack / "league_table.csv", ["table_title"] + table_header(),
               [{"table_title": title, **table_fields(table)}])
-    write_csv(pack / "issue.csv", ["issue_no", "month_label", "cover_img"],
-              [{"issue_no": issue, "month_label": plan["month_label"],
-                "cover_img": win_path(config, "photos", "cover.jpg")}])
+    icon_name = icon_detail["player"]["name"] if icon_detail else ""
+    write_csv(pack / "issue.csv", cover.ISSUE_FIELDS,
+              [cover.issue_row(issue, plan["month_label"], win_path(config, "photos", "cover.jpg"), feature,
+                               icon_name)])
+    cover_rows = cover.cover_lines(issue, plan["month_label"], feature, icon_name, config)
+    (pack / "text" / "cover.txt").write_text("\n".join(t for _, t in cover_rows if t) + "\n", "utf-8")
     season_short = f"{season[:4]}-{season[-1]}"  # 2026-2027 -> 2026-7, as the hand-kept file
     # League results: BBC Sport (with every team's scorers) first, the saved Highland League
     # site results if BBC can't be read.
@@ -655,7 +661,7 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     workbook.build_workbook(str(pack / f"{season_short}_Fixtures.ods"), rows, players, table,
                             youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}),
                             youth_stats, feature, icon_detail, match_action_games(pack), roundup_detail,
-                            openers)
+                            openers, cover_rows)
 
     plan = {**plan, "fixtures": min(len(fixtures), MAX_FIXTURES), "players": min(len(players), MAX_PLAYERS),
             "table_title": title, "matches": len(matches), "back_issues": plan.get("back_issues", []), "history_feature": feature, "icon_detail": icon_detail, "workbook": f"{season_short}_Fixtures.ods"}

@@ -1,6 +1,7 @@
 """The fixtures workbook, laid out like the hand-kept 2026-7_Fixtures.ods, for copying and pasting.
 
 Sheets:
+  Cover             cover lines in the printed covers' style, for pasting
   Match Action      one block per game: score block, competition, date line, standfirst,
                     highlights link, report text, line-up, subs and goals
   First Team        day, date, opponent, H/A/N, competition, score ("-" if not played)
@@ -174,8 +175,12 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
                    icon_detail: dict[str, Any] | None = None,
                    match_action: list[dict[str, Any]] | None = None,
                    roundup_detail: dict[str, Any] | None = None,
-                   openers: list[str] | None = None) -> None:
+                   openers: list[str] | None = None,
+                   cover_rows: list[tuple[str, str]] | None = None) -> None:
     book = Book()
+    if cover_rows:
+        book.sheet("Cover", [list(r) for r in cover_rows], [4.6, 14.0],
+                   bold_rows={i for i, (_, t) in enumerate(cover_rows) if t == "INSIDE"})
     if match_action or openers:
         rows_ma, heads_ma = match_action_rows(match_action or [])
         if openers:

@@ -23,6 +23,7 @@ import lineups  # noqa: E402
 import roundup  # noqa: E402
 import bbc  # noqa: E402
 import covers  # noqa: E402
+import cover  # noqa: E402
 import report_issue  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
@@ -351,6 +352,19 @@ class Covers(unittest.TestCase):
         self.assertTrue(notes and "issue 35" in notes[0])
         self.assertEqual(covers.back_issues(36, folder, "", skip=[35]), ([34, 33, 32], []))
         self.assertEqual(covers.back_issues(37, folder, "", skip=[35])[0], [36, 34, 33])
+
+
+class CoverLines(unittest.TestCase):
+    def test_history_lines(self):
+        self.assertEqual(cover.history_lines({"competition": "Qualifying Cup final", "match_date": "1995-11-11"}),
+                         ("QUALIFYING CUP TRIUMPH", "A LOOK BACK TO THE 1995 QUALIFYING CUP FINAL"))
+        self.assertEqual(cover.history_lines({"competition": "Aberdeenshire Charity Cup final",
+                                              "match_date": "1912-05-01"})[0], "CHARITY CUP TRIUMPH")
+        self.assertEqual(cover.history_lines(None), ("", ""))
+
+    def test_issue_row(self):
+        row = cover.issue_row(36, "FEBRUARY 2027", "x", None, "Marc Dickson")
+        self.assertEqual((row["cover_line3"], row["cover_sub3"]), ("BROCH ICONS", "MARC DICKSON"))
 
 
 class External(unittest.TestCase):
