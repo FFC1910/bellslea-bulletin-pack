@@ -5,6 +5,8 @@ Sheets:
   First Team stats  player, starts, subs, total apps, goals (blank if none)
   Tables            Highland League from row 1, Under 21 from row 22, Under 18 from row 34 (or lower)
   Dev Teams         Under 21 and Under 18 games under month headings
+  U21, U18          that team's fixtures and results in the First Team columns
+  U21 stats, U18 stats  as First Team stats
   Line-ups          each game in the pack: "1 Rodrigo Vitols" lines, subs, and "15’ Logan Watt" goals
 """
 from __future__ import annotations
@@ -121,23 +123,30 @@ def table_block(title: str, rows: list[dict[str, Any]], first_header: str = "") 
 
 def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str, Any]],
                    hfl: list[dict[str, Any]], u21: list[dict[str, Any]], u18: list[dict[str, Any]],
-                   matches: list[dict[str, Any]], names: dict[str, str]) -> None:
+                   matches: list[dict[str, Any]], names: dict[str, str],
+                   youth_stats: dict[str, list[dict[str, Any]]] | None = None) -> None:
     book = Book()
 
-    # First Team: same columns as the hand-kept sheet, starting on row 3
-    ft: list[list[Any]] = [[], []]
-    for r in rows:
-        if r["team"] != "First Team" or r.get("status") in SKIP:
-            continue
-        d = date.fromisoformat(r["date"])
-        ft.append([f"{d:%a}", d, r["opponent"], r["side"], short_competition(r["competition"], names),
-                   score_text(r, "-")])
-    book.sheet("First Team", ft, [1.2, 2.0, 4.6, 0.8, 5.6, 2.4])
+    def fixtures(team: str) -> list[list[Any]]:
+        out: list[list[Any]] = [[], []]  # starts on row 3, as the hand-kept sheet
+        for r in rows:
+            if r["team"] != team or r.get("status") in SKIP:
+                continue
+            d = date.fromisoformat(r["date"])
+            out.append([f"{d:%a}", d, r["opponent"], r["side"], short_competition(r["competition"], names),
+                        score_text(r, "-")])
+        return out
 
-    stats: list[list[Any]] = [["Player", "Start", "Sub", "Total apps", "Goals"]]
-    for p in players:
-        stats.append([p["name"], p["start"], p["sub"], p["apps"], p["goals"] or ""])
-    book.sheet("First Team stats", stats, [4.4, 1.4, 1.4, 2.0, 1.4], bold_rows={0})
+    def stats(people: list[dict[str, Any]]) -> list[list[Any]]:
+        out: list[list[Any]] = [["Player", "Start", "Sub", "Total apps", "Goals"]]
+        for p in people:
+            out.append([p["name"], p["start"], p["sub"], p["apps"], p["goals"] or ""])
+        return out
+
+    fixture_widths = [1.2, 2.0, 4.6, 0.8, 5.6, 2.4]
+    stats_widths = [4.4, 1.4, 1.4, 2.0, 1.4]
+    book.sheet("First Team", fixtures("First Team"), fixture_widths)
+    book.sheet("First Team stats", stats(players), stats_widths, bold_rows={0})
 
     # Tables: Highland League at row 1, Under 21 from row 22 and Under 18 from row 34 as in the
     # hand-kept file, moved down if a table above is longer, always with a blank row between
@@ -163,6 +172,11 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
         dev.append([f"{d:%a} {style.ordinal(d.day)}", r["opponent"], r["side"], dev_competition(r, names),
                     score_text(r, "")])
     book.sheet("Dev Teams", dev, [2.2, 4.6, 0.8, 6.0, 3.0], bold_rows=heads)
+
+    youth_stats = youth_stats or {}
+    for team, short in (("Under 21s", "U21"), ("Under 18s", "U18")):
+        book.sheet(short, fixtures(team), fixture_widths)
+        book.sheet(f"{short} stats", stats(youth_stats.get(team, [])), stats_widths, bold_rows={0})
 
     lu: list[list[Any]] = []
     heads = set()

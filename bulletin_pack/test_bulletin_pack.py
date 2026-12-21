@@ -180,7 +180,7 @@ class Pack(unittest.TestCase):
             "videos": [], "articles": None,
             "players": thebroch.merge_season_stats([["Barbour", "Scott", "24", "6", "30"]],
                                                    [["Barbour", "Scott", "14"], ["Sopel", "Aidan", "1"]]),
-            "u21": [], "u18": [],
+            "u21": [], "u18": [], "Under 21s": [], "Under 18s": [],
             "table": [{"pos": 1, "club": "Fraserburgh FC", "p": 1, "w": 1, "d": 0, "l": 0, "gf": 2, "ga": 0,
                        "gd": 2, "pts": 3}],
         }

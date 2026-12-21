@@ -266,6 +266,11 @@ def parse_match_page(html: str) -> dict[str, Any]:
 # testimonials), which is how the magazine's For the Record page counts them too.
 APPEARANCES_URL = "https://www.thebroch.online/appearances/1014"
 GOALS_URL = "https://www.thebroch.online/goals/1015"
+STATS_PAGES = {  # team -> (appearances page, goals page)
+    "First Team": (APPEARANCES_URL, GOALS_URL),
+    "Under 21s": ("https://www.thebroch.online/appearances/1032", "https://www.thebroch.online/goals/1034"),
+    "Under 18s": ("https://www.thebroch.online/appearances/1033", "https://www.thebroch.online/goals/1035"),
+}
 
 
 def _season_value(soup: BeautifulSoup, season: str) -> str | None:
@@ -287,14 +292,15 @@ def _stat_table(html: str) -> list[list[str]]:
     return rows
 
 
-def scrape_season_stats(season: str) -> list[dict[str, Any]]:
-    """First-team starts, sub appearances, total and goals for a season ('2026-2027')."""
-    first = fetch(APPEARANCES_URL)
+def scrape_season_stats(season: str, team: str = "First Team") -> list[dict[str, Any]]:
+    """Starts, sub appearances, total and goals for a season ('2026-2027') and team."""
+    apps_url, goals_url = STATS_PAGES[team]
+    first = fetch(apps_url)
     value = _season_value(BeautifulSoup(first, "html.parser"), season)
     if value is None:
-        raise RuntimeError(f"Season {season} is not on the club's appearances page")
-    apps_html = fetch(APPEARANCES_URL, params={"fsea": value})
-    goals_html = fetch(GOALS_URL, params={"fsea": value})
+        raise RuntimeError(f"Season {season} is not on the club's {team} appearances page")
+    apps_html = fetch(apps_url, params={"fsea": value})
+    goals_html = fetch(goals_url, params={"fsea": value})
     return merge_season_stats(_stat_table(apps_html), _stat_table(goals_html))
 
 

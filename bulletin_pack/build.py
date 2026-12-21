@@ -256,8 +256,8 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
         L.append(f"- Club site: {m['url']}")
         L.append("")
     L += ["## Other pages", "",
-          f"- [x] Fixtures workbook (`{plan['workbook']}`): First Team, stats, tables, Dev Teams and "
-          "line-ups, laid out like your hand-kept file for copying and pasting",
+          f"- [x] Fixtures workbook (`{plan['workbook']}`): First Team, stats, tables, Dev Teams, U21 and "
+          "U18 fixtures and stats, and line-ups, for copying and pasting",
           f"- [x] For the Record (`record.csv`): {plan['fixtures']} fixtures, {plan['players']} players, "
           f"league table as of {style.long_date(date.fromisoformat(plan['built']))}",
           f"- [x] Highland League round-up table (`league_table.csv`): {plan['table_title']}",
@@ -330,6 +330,15 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
             youth[key] = []
             notes.append(f"Couldn't read the {key.upper()} table from Brochfax ({str(exc)[:150]}).")
 
+    youth_stats: dict[str, list[dict[str, Any]]] = {}
+    for team in ("Under 21s", "Under 18s"):
+        try:
+            youth_stats[team] = offline[team] if team in offline else thebroch.scrape_season_stats(
+                schedule.season_of(date.fromisoformat(plan["through"])), team)
+        except Exception as exc:  # noqa: BLE001
+            youth_stats[team] = []
+            notes.append(f"Couldn't read {team} appearances and goals ({str(exc)[:150]}).")
+
     match_rows, extras = [], []
     for n, m in enumerate(matches, 1):
         d = date.fromisoformat(m["date"])
@@ -360,7 +369,8 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
                 "cover_img": win_path(config, "photos", "cover.jpg")}])
     season_short = f"{season[:4]}-{season[-1]}"  # 2026-2027 -> 2026-7, as the hand-kept file
     workbook.build_workbook(str(pack / f"{season_short}_Fixtures.ods"), rows, players, table,
-                            youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}))
+                            youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}),
+                            youth_stats)
     if STATIC.exists():
         for f in STATIC.glob("*.csv"):
             shutil.copy2(f, pack / "static" / f.name)
