@@ -27,7 +27,7 @@ On build day you get:
 | `match.csv` | one row per first-team game: score block, competition, date, standfirst, Broch line-up (11 + up to 9 subs), goals (up to 10), photo paths, highlights link (from Nicky Cordiner's YouTube channel; every daily run saves new Fraserburgh videos to `data/highlights.json`, because the channel's feed only shows its latest 15) |
 | `record.csv` | For the Record: the season's fixtures and results (up to 60), league table (18), appearances and goals (up to 45) |
 | `league_table.csv` | round-up table, titled "LEAGUE TABLE: BEGINNING OF &lt;MONTH&gt;" |
-| `2026-7_Fixtures.ods` | the fixtures workbook you used to keep by hand, filled in: First Team (day, date, opponent, H/A/N, competition, score), First Team stats, Tables (Highland League, U21, U18), Dev Teams, U21 and U18 (fixtures and results in the First Team columns), U21 stats and U18 stats, and Line-ups, ready to copy and paste |
+| `2026-7_Fixtures.ods` | the fixtures workbook you used to keep by hand, filled in: **Match Action** (one block per game: score block, competition, date line, standfirst, highlights link, your checked report, line-up, subs and goals), First Team (day, date, opponent, H/A/N, competition, score), First Team stats, Tables (Highland League, U21, U18), Dev Teams, U21 and U18 (fixtures and results in the First Team columns), U21 stats and U18 stats, History, Icon, ready to copy and paste. It's made from the pack after overrides, so a changed standfirst shows here too |
 | `history_match.csv` | the history feature's final (see below) |
 | `issue.csv` | issue number and month label (cover lines come later) |
 | `text/match_<n>_report.txt` | your checked report for each game |

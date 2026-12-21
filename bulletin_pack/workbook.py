@@ -1,6 +1,8 @@
 """The fixtures workbook, laid out like the hand-kept 2026-7_Fixtures.ods, for copying and pasting.
 
 Sheets:
+  Match Action      one block per game: score block, competition, date line, standfirst,
+                    highlights link, report text, line-up, subs and goals
   First Team        day, date, opponent, H/A/N, competition, score ("-" if not played)
   First Team stats  player, starts, subs, total apps, goals (blank if none)
   Tables            Highland League from row 1, Under 21 from row 22, Under 18 from row 34 (or lower)
@@ -9,7 +11,6 @@ Sheets:
   U21 stats, U18 stats  as First Team stats
   History           the history feature's final, if one was picked
   Icon              the Broch Icons panel, if a player was chosen
-  Line-ups          each game in the pack: "1 Rodrigo Vitols" lines, subs, and "15’ Logan Watt" goals
 """
 from __future__ import annotations
 
@@ -133,13 +134,48 @@ def table_block(title: str, rows: list[dict[str, Any]], first_header: str = "") 
     return out
 
 
+def match_action_rows(games: list[dict[str, Any]]) -> tuple[list[list[Any]], set[int]]:
+    """One block per game, from match.csv rows (after overrides) plus the report text.
+
+    Label in column A, the thing to paste in column B (the score block spreads over B to E).
+    """
+    out: list[list[Any]] = []
+    heads: set[int] = set()
+
+    def listed(label: str, items: list[str]) -> None:
+        for i, item in enumerate(items):
+            out.append([label if i == 0 else "", item])
+
+    for g in games:
+        heads.add(len(out))
+        out.append([g["heading"]])
+        out.append(["Score block", g["home_team"], g["home_score"], g["away_score"], g["away_team"]])
+        out.append(["Competition", g["competition"]])
+        out.append(["Date", g["match_date"]])
+        out.append(["Standfirst", g["standfirst"]])
+        out.append(["Highlights", g.get("highlights_url") or "none found yet"])
+        out.append(["Report", g.get("report") or "not in yet: open a report issue for this game"])
+        listed("Line-up", [f"{p[0]} {p[1]}".strip() for p in g["starters"]])
+        listed("Subs", [f"{p[0]} {p[1]}".strip() for p in g["subs"]])
+        listed("Goals", [f"{m}’ {n}" if m else n for m, n in g["goals"]] or ["none"])
+        captions = [c for c in g["captions"] if c]
+        if captions:
+            listed("Captions", captions)
+        out.append([])
+    return out, heads
+
+
 def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str, Any]],
                    hfl: list[dict[str, Any]], u21: list[dict[str, Any]], u18: list[dict[str, Any]],
                    matches: list[dict[str, Any]], names: dict[str, str],
                    youth_stats: dict[str, list[dict[str, Any]]] | None = None,
                    history_feature: dict[str, Any] | None = None,
-                   icon_detail: dict[str, Any] | None = None) -> None:
+                   icon_detail: dict[str, Any] | None = None,
+                   match_action: list[dict[str, Any]] | None = None) -> None:
     book = Book()
+    if match_action:
+        rows_ma, heads_ma = match_action_rows(match_action)
+        book.sheet("Match Action", rows_ma, [3.0, 13.0, 1.2, 1.2, 6.0], bold_rows=heads_ma)
 
     def fixtures(team: str) -> list[list[Any]]:
         out: list[list[Any]] = [[], []]  # starts on row 3, as the hand-kept sheet
@@ -191,22 +227,6 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
     for team, short in (("Under 21s", "U21"), ("Under 18s", "U18")):
         book.sheet(short, fixtures(team), fixture_widths)
         book.sheet(f"{short} stats", stats(youth_stats.get(team, [])), stats_widths, bold_rows={0})
-
-    lu: list[list[Any]] = []
-    heads = set()
-    for n, m in enumerate(matches, 1):
-        d = date.fromisoformat(m["date"])
-        heads.add(len(lu))
-        lu.append([f"{n}. {style.club_name(m['home_team'])} {m['home_score']}-{m['away_score']} "
-                   f"{style.club_name(m['away_team'])}, {style.long_date(d)}"])
-        lu += [[f"{p['no']} {p['name']}"] for p in m["starters"]]
-        lu.append(["Subs"])
-        lu += [[f"{p['no']} {p['name']}"] for p in m["subs"]]
-        if m["goals"]:
-            lu.append(["Goals"])
-            lu += [[f"{g['minute']}’ {g['name']}" if g["minute"] else g["name"]] for g in m["goals"]]
-        lu.append([])
-    book.sheet("Line-ups", lu, [9.0], bold_rows=heads)
 
     if history_feature:
         f = history_feature

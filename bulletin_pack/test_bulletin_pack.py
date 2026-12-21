@@ -294,6 +294,14 @@ class Pack(unittest.TestCase):
             self.assertIn("Report missing", res["checklist"])
             self.assertTrue(Path(res["zip"]).exists())
             self.assertTrue((pack / "2026-7_Fixtures.ods").exists())
+            games = build.match_action_games(pack)
+            self.assertEqual(games[1]["heading"], "2. Fraserburgh 2-1 Formartine United")
+            self.assertEqual(games[1]["goals"], [("15", "Logan Watt"), ("83", "Sean Butcher")])
+            self.assertEqual(games[1]["starters"][0], ("1", "Rodrigo Vitols"))
+            import workbook
+            rows_, heads = workbook.match_action_rows(games)
+            self.assertEqual(rows_[1], ["Score block", "INVERGORDON", 0, 7, "FRASERBURGH"])
+            self.assertIn(["Goals", "15’ Logan Watt"], rows_)
             with (pack / "history_match.csv").open(encoding="utf-8") as fh:
                 hist = next(csv.DictReader(fh))
             self.assertEqual((hist["competition"], hist["score"], hist["side"]),

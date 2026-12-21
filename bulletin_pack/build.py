@@ -181,6 +181,31 @@ def record_row(season: str, fixtures: list[dict[str, Any]], table: list[dict[str
     return row
 
 
+def match_action_games(pack: Path) -> list[dict[str, Any]]:
+    """The Match Action blocks for the workbook, read back from match.csv and text/."""
+    with (pack / "match.csv").open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    games = []
+    for r in rows:
+        n = r["n"]
+        report = pack / "text" / f"match_{n}_report.txt"
+        games.append({
+            "heading": f"{n}. {r['home_team'].title()} {r['home_score']}-{r['away_score']} {r['away_team'].title()}",
+            "home_team": r["home_team"], "home_score": int(r["home_score"]) if r["home_score"].isdigit() else r["home_score"],
+            "away_score": int(r["away_score"]) if r["away_score"].isdigit() else r["away_score"],
+            "away_team": r["away_team"], "competition": r["competition"], "match_date": r["match_date"],
+            "standfirst": r["standfirst"], "highlights_url": r.get("highlights_url", ""),
+            "report": report.read_text("utf-8").strip() if report.exists() else "",
+            "starters": [(r[f"start{i}_no"], r[f"start{i}_name"]) for i in range(1, MAX_STARTERS + 1)
+                         if r.get(f"start{i}_name")],
+            "subs": [(r[f"sub{i}_no"], r[f"sub{i}_name"]) for i in range(1, MAX_SUBS + 1) if r.get(f"sub{i}_name")],
+            "goals": [(r[f"goal{i}_min"].rstrip("'’"), r[f"goal{i}_name"]) for i in range(1, MAX_GOALS + 1)
+                      if r.get(f"goal{i}_name")],
+            "captions": [r.get(f"photo{i}_caption", "") for i in range(1, MAX_PHOTOS + 1)],
+        })
+    return games
+
+
 def apply_overrides(pack: Path, issue: int) -> list[str]:
     """Copy overrides/<issue>/ over the pack; fields.csv changes single CSV cells."""
     src = OVERRIDES / str(issue)
@@ -377,8 +402,8 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
         L += ["- [ ] No player chosen. Comment `icon <archive number or player link>` on this issue "
               "(for example `icon 729` for Marc Dickson) and the panel is filled in.", ""]
     L += ["## Other pages", "",
-          f"- [x] Fixtures workbook (`{plan['workbook']}`): First Team, stats, tables, Dev Teams, U21 and "
-          "U18 fixtures and stats, and line-ups, for copying and pasting",
+          f"- [x] Fixtures workbook (`{plan['workbook']}`): Match Action blocks for each game, First Team, "
+          "stats, tables, Dev Teams, U21 and U18 fixtures and stats, History and Icon, for copying and pasting",
           f"- [x] For the Record (`record.csv`): {plan['fixtures']} fixtures, {plan['players']} players, "
           f"league table as of {style.long_date(date.fromisoformat(plan['built']))}",
           f"- [x] Highland League round-up table (`league_table.csv`): {plan['table_title']}",
@@ -498,9 +523,6 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
               [{"issue_no": issue, "month_label": plan["month_label"],
                 "cover_img": win_path(config, "photos", "cover.jpg")}])
     season_short = f"{season[:4]}-{season[-1]}"  # 2026-2027 -> 2026-7, as the hand-kept file
-    workbook.build_workbook(str(pack / f"{season_short}_Fixtures.ods"), rows, players, table,
-                            youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}),
-                            youth_stats, feature, icon_detail)
     history_fields = ["match_date", "opponent", "side", "competition", "score", "venue", "scorers", "season",
                       "archive_url", "bna_search_url", "photo_img", "lineup_text", "subs_text", "manager",
                       "archive_note"]
@@ -511,6 +533,10 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
         for f in STATIC.glob("*.csv"):
             shutil.copy2(f, pack / "static" / f.name)
     overrides = apply_overrides(pack, issue)
+    # The workbook is made last, from the pack as it now stands, so overrides show up in it too.
+    workbook.build_workbook(str(pack / f"{season_short}_Fixtures.ods"), rows, players, table,
+                            youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}),
+                            youth_stats, feature, icon_detail, match_action_games(pack))
 
     plan = {**plan, "fixtures": min(len(fixtures), MAX_FIXTURES), "players": min(len(players), MAX_PLAYERS),
             "table_title": title, "matches": len(matches), "history_feature": feature, "icon_detail": icon_detail, "workbook": f"{season_short}_Fixtures.ods"}
