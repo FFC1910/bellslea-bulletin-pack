@@ -1,0 +1,97 @@
+# Bellslea Bulletin data pack
+
+Builds the data pack for each issue of the Bellslea Bulletin: CSVs for Affinity Publisher's
+Data Merge, plus checked match report text, so the Match Action spreads, For the Record and
+the Highland League round-up table no longer need typing in. Spec: the *Bellslea Bulletin
+data pack spec* doc.
+
+## When it runs
+
+The magazine comes out on the Thursday of the week after the month's last first-team match.
+A daily Action (06:23 UTC) reads the club's fixture list, and on the Monday of that week it
+builds the pack (if a run is missed, the next morning catches up, up to the
+day before publication). Postponements and newly arranged cup ties move the dates automatically.
+Each pack covers every first-team game since the previous pack.
+
+On build day you get:
+
+- a GitHub issue, **Bulletin &lt;n&gt; data pack ready**, with the checklist
+- the zip on a release called `bulletin-<n>` (linked from the issue). GitHub doesn't let an
+  Action attach files to an issue, so the zip lives on the release instead
+- optionally, the pack copied straight into `datapack` on Google Drive (see below)
+
+## What's in a pack (so far)
+
+| File | What |
+| --- | --- |
+| `match.csv` | one row per first-team game: score block, competition, date, standfirst, Broch line-up (11 + up to 9 subs), goals (up to 10), photo paths, highlights link |
+| `record.csv` | For the Record: the season's fixtures and results (up to 60), league table (18), appearances and goals (up to 45) |
+| `league_table.csv` | round-up table, titled "LEAGUE TABLE: BEGINNING OF &lt;MONTH&gt;" |
+| `issue.csv` | issue number and month label (cover lines come later) |
+| `text/match_<n>_report.txt` | your checked report for each game |
+| `photos/` | empty: you save `match_<n>_1.jpg` … `_4.jpg` here by hand |
+| `CHECKLIST.md` | what still needs a human |
+
+Image columns hold absolute Windows paths inside
+`G:\My Drive\2026-27 Broch\Bellslea Bulletin 2026-27\datapack\` (set in `config.json`).
+
+### Where the data comes from
+
+- **Line-ups, subs, goals, venue, half-time:** each game's result page on thebroch.online.
+- **Fixtures and results:** the club's results list, read the same way as Brochfax.
+- **Appearances and goals:** the club site's own first-team Appearances and Goals pages for
+  the season. These count competitive games only, as the magazine does.
+- **League table:** highlandfootballleague.com, as Brochfax.
+- **Highlights:** the club YouTube channel's feed, matched by opponent and date.
+
+## Match reports
+
+1. The checklist links the P&J Highland League page and a search for each game. The P&J
+   site blocks automated requests (Cloudflare), so it can't list the articles itself.
+2. Rewrite the report in Copilot as now.
+3. Open an issue labelled **report**. Put the match date in the title or on the first line
+   (`2026-12-05`, `5/12/26` or `Saturday 5th December` all work) and paste the text below.
+4. The *Match report fact-check* Action comments with the word count and anything that
+   doesn't match the club site: score, day and date, opponent, competition, player names
+   against the line-up and squad, and scorers and minutes. It saves the text to
+   `reports/<date>.txt`. Edit the issue to fix something and it's checked again.
+5. If that month's pack is already built, it's rebuilt with the report in.
+
+No AI service is called; the checks are plain comparisons with the match data.
+
+## Changing a pack
+
+Put files in `overrides/<issue>/` (see `overrides/README.md`), then run the *Bulletin data
+pack* workflow by hand with the issue number.
+
+Other manual runs: **date** runs it as if it were that day; **force** builds the latest
+month now.
+
+## Google Drive delivery (optional, untested)
+
+Set a repository secret `RCLONE_CONFIG` with the contents of your `rclone.conf` after
+running `rclone config` on your PC and signing in with your Google account (remote name
+`gdrive`). The Action then:
+
+- moves last issue's `datapack` to `datapack-archive/bulletin-<n>/` when the issue changes
+- copies the new pack into `datapack` (copy, not sync, so photos you've saved stay)
+
+To use a different folder, set a repository variable `DRIVE_DATAPACK_DIR`
+(default `gdrive:2026-27 Broch/Bellslea Bulletin 2026-27`).
+
+Note on narrower access: with the `drive.file` scope rclone can only see folders it created
+itself, so it couldn't find your existing `2026-27 Broch` folder. Use the normal `drive`
+scope, or test `drive.file` with a folder rclone creates first.
+
+## State
+
+`data/state.json` records each pack built (issue number, the games it covers, build and
+publication days). Issue 35 is seeded by hand so issue 36 knows where to start.
+
+## Local runs
+
+```bash
+pip install -r requirements.txt
+python bulletin_pack/build.py --date 2026-12-21 --dry-run   # build as if it were that day
+python -m unittest discover -s bulletin_pack -p 'test_*.py'
+```

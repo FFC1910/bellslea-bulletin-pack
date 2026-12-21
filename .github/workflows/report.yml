@@ -1,0 +1,67 @@
+name: Match report fact-check
+
+# Open an issue labelled "report" with the match date in the title or on the first line,
+# and your Copilot rewrite as the body. This checks it against the club site's match data,
+# comments with any mismatches and the word count, and saves it as reports/<date>.txt for
+# the pack. Editing the issue body checks and saves it again. If that month's pack has
+# already been built, the pack is rebuilt with the report in it.
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: report-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    if: contains(github.event.issue.labels.*.name, 'report')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Check and save the report
+        id: report
+        run: python bulletin_pack/report_issue.py --event "$GITHUB_EVENT_PATH"
+
+      - name: Commit the report
+        if: steps.report.outputs.ok == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add reports/
+          if ! git diff --staged --quiet; then
+            git commit -m "Report for ${{ steps.report.outputs.match_date }} (issue #${{ github.event.issue.number }})"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi
+
+      - name: Comment
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f output/report_comment.md ]; then
+            gh issue comment "${{ github.event.issue.number }}" --body-file output/report_comment.md
+          fi
+
+      - name: Rebuild the pack
+        if: steps.report.outputs.issue_to_rebuild != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run datapack.yml -f issue=${{ steps.report.outputs.issue_to_rebuild }}

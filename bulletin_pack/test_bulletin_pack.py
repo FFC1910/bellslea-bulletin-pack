@@ -1,0 +1,207 @@
+"""Offline tests, using saved thebroch.online pages from November 2026."""
+from __future__ import annotations
+
+import csv
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from bs4 import BeautifulSoup  # noqa: E402
+
+import build  # noqa: E402
+import external  # noqa: E402
+import factcheck  # noqa: E402
+import report_issue  # noqa: E402
+import schedule  # noqa: E402
+import style  # noqa: E402
+import thebroch  # noqa: E402
+
+FIX = HERE / "test_fixtures"
+CONFIG = {"pack_dir_windows": r"G:\My Drive\2026-27 Broch\Bellslea Bulletin 2026-27\datapack",
+          "youtube_channel_id": "x", "smugmug_url": "https://example.invalid",
+          "competition_names": {"Highland League": "BREEDON HIGHLAND LEAGUE"}}
+
+
+def page(name: str) -> dict:
+    return thebroch.parse_match_page((FIX / name).read_text("utf-8"))
+
+
+def nov_rows() -> list[dict]:
+    soup = BeautifulSoup((FIX / "results_2026_11.html").read_text("utf-8"), "html.parser")
+    return thebroch.parse_match_rows(soup, date(2026, 11, 1), date(2026, 11, 30))
+
+
+class MatchPage(unittest.TestCase):
+    def test_final(self):
+        p = page("match_20261127_formartine.html")
+        self.assertEqual((p["home_team"], p["home_score"], p["away_score"], p["away_team"]),
+                         ("Fraserburgh", 2, 1, "Formartine United"))
+        self.assertEqual(p["competition"], "Aberdeenshire Cup (Final)")
+        self.assertEqual((p["venue"], p["venue_note"], p["half_time"]), ("The Haughs", "Neutral venue", "1-0"))
+        self.assertEqual(len(p["starters"]), 11)
+        self.assertEqual(p["starters"][0], {"no": "1", "name": "Rodrigo Vitols", "goals": [], "off": "",
+                                            "on": "", "replaced": "", "used": True})
+        butcher = next(s for s in p["subs"] if s["name"] == "Sean Butcher")
+        self.assertEqual((butcher["on"], butcher["replaced"], butcher["goals"]), ("80", "Scott Barbour", ["83"]))
+        self.assertFalse(next(s for s in p["subs"] if s["name"] == "Liam Gordon")["used"])
+        self.assertEqual(p["goals"], [{"minute": "15", "name": "Logan Watt"}, {"minute": "83", "name": "Sean Butcher"}])
+
+    def test_away_game_order_comes_from_title(self):
+        p = page("match_20261121_invergordon.html")
+        self.assertEqual((p["home_team"], p["home_score"], p["away_score"], p["away_team"]),
+                         ("Invergordon", 0, 7, "Fraserburgh"))
+        self.assertEqual(len(p["goals"]), 7)
+
+
+class ResultsList(unittest.TestCase):
+    def test_first_team_rows(self):
+        ft = schedule.first_team(nov_rows())
+        self.assertEqual([r["date"] for r in ft], ["2026-11-07", "2026-11-14", "2026-11-21", "2026-11-27"])
+        self.assertEqual((ft[2]["ffc"], ft[2]["opp"], ft[2]["side"]), (7, 0, "A"))
+
+
+class Schedule(unittest.TestCase):
+    def test_spec_examples(self):
+        for match_day, build_day, pub in [(date(2026, 11, 27), date(2026, 11, 30), date(2026, 12, 3)),
+                                          (date(2027, 1, 30), date(2027, 2, 1), date(2027, 2, 4)),
+                                          (date(2027, 2, 27), date(2027, 3, 1), date(2027, 3, 4)),
+                                          (date(2026, 12, 19), date(2026, 12, 21), date(2026, 12, 24))]:
+            self.assertEqual(schedule.build_day_after(match_day), build_day)
+            self.assertEqual(schedule.publish_day(build_day), pub)
+
+    def test_monday_match_builds_next_monday(self):
+        self.assertEqual(schedule.build_day_after(date(2027, 3, 29)), date(2027, 4, 5))
+
+    def test_due(self):
+        rows = nov_rows()
+        self.assertEqual(schedule.due_month(rows, date(2026, 11, 30)), (2026, 11, date(2026, 11, 27)))
+        self.assertIsNone(schedule.due_month(rows, date(2026, 11, 29)))
+        self.assertEqual(schedule.due_month(rows, date(2026, 12, 2))[2], date(2026, 11, 27))  # catch-up
+        self.assertIsNone(schedule.due_month(rows, date(2026, 12, 3)))  # publication day: too late
+
+    def test_postponed_game_is_ignored(self):
+        rows = nov_rows() + [{"date": "2026-11-28", "team": "First Team", "status": "P-P", "ffc": None}]
+        self.assertEqual(schedule.last_match_of_month(rows, 2026, 11), date(2026, 11, 27))
+
+    def test_labels(self):
+        self.assertEqual(schedule.season_of(date(2027, 1, 9)), "2026-2027")
+        self.assertEqual(schedule.magazine_season("2026-2027"), "2026/27")
+        self.assertEqual(build.month_label(2026, 12), "JANUARY 2027")
+
+
+class Style(unittest.TestCase):
+    def test_dates(self):
+        self.assertEqual(style.score_block_date(date(2026, 11, 7)), "SATURDAY 7th NOVEMBER")
+        self.assertEqual(style.long_date(date(2026, 11, 22)), "Sunday 22nd November")
+
+    def test_competitions(self):
+        names = CONFIG["competition_names"]
+        self.assertEqual(style.competition_label("Highland League", names), "BREEDON HIGHLAND LEAGUE")
+        self.assertEqual(style.competition_label("Aberdeenshire Cup (Final)", names), "ABERDEENSHIRE CUP FINAL")
+
+    def test_standfirst(self):
+        row = next(r for r in nov_rows() if r["date"] == "2026-11-27")
+        m = build.match_record(row, page("match_20261127_formartine.html"), CONFIG)
+        self.assertEqual(style.standfirst(m), "FRASERBURGH DEFEATED FORMARTINE UNITED 2-1 IN THE ABERDEENSHIRE "
+                                              "CUP FINAL AT THE HAUGHS. GOALS FROM LOGAN WATT AND SEAN BUTCHER.")
+
+
+class FactCheck(unittest.TestCase):
+    def setUp(self):
+        row = next(r for r in nov_rows() if r["date"] == "2026-11-27")
+        self.m = build.match_record(row, page("match_20261127_formartine.html"), CONFIG)
+
+    def test_clean_report(self):
+        text = ("Fraserburgh won the Aberdeenshire Cup final on Friday night, beating Formartine United 2-1. "
+                "Logan Watt scored in the 15th minute. Sean Butcher came off the bench to score the winner "
+                "in the 83rd minute.")
+        r = factcheck.check_report(text, self.m)
+        self.assertEqual(r["mismatches"], 0, r["findings"])
+
+    def test_mistakes(self):
+        text = ("Fraserburgh beat Formartine United 3-1 on Saturday. Logan Watt scored in the 20th minute "
+                "and Scott Barbor added another.")
+        r = factcheck.check_report(text, self.m)
+        msgs = " | ".join(f["text"] for f in r["findings"])
+        self.assertIn("final score 2-1", msgs)
+        self.assertIn("Saturday", msgs)
+        self.assertIn("minute 15", msgs)
+        self.assertIn("Sean Butcher isn't named", msgs)
+
+    def test_wrong_first_name(self):
+        r = factcheck.check_report("Formartine United lost 2-1. Lewis Watt scored.", self.m)
+        self.assertTrue(any("Logan Watt" in f["text"] for f in r["findings"]))
+
+
+class ReportIssue(unittest.TestCase):
+    def test_dates(self):
+        today = date(2026, 12, 21)
+        for title, body, want in [("2026-12-05", "Text", "2026-12-05"), ("report", "5/12/26\nText", "2026-12-05"),
+                                  ("Report", "Saturday 5th December\n\nText", "2026-12-05"),
+                                  ("Rothes 5th December 2026", "Text", "2026-12-05")]:
+            d, text = report_issue.split_issue(title, body, today)
+            self.assertEqual(d.isoformat(), want)
+            self.assertEqual(text, "Text")
+
+    def test_prose_first_line_is_kept(self):
+        d, text = report_issue.split_issue("2026-12-05", "On Saturday 5th December the Broch won.", date(2026, 12, 21))
+        self.assertTrue(text.startswith("On Saturday"))
+
+
+class External(unittest.TestCase):
+    def test_highlights_match(self):
+        vids = [{"title": "HIGHLIGHTS | Fraserburgh 2-1 Formartine Utd", "url": "u1", "published": "2026-11-28", "thumb": ""},
+                {"title": "HIGHLIGHTS | Invergordon 0-7 Fraserburgh", "url": "u2", "published": "2026-11-22", "thumb": ""}]
+        self.assertEqual(external.find_highlights(vids, date(2026, 11, 27), "Formartine United")["url"], "u1")
+        self.assertIsNone(external.find_highlights(vids, date(2026, 11, 14), "Huntly"))
+
+    def test_feed(self):
+        xml = ('<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" '
+               'xmlns:media="http://search.yahoo.com/mrss/"><entry><yt:videoId>abc</yt:videoId>'
+               '<title>Keith v Fraserburgh</title><published>2026-12-20T10:00:00+00:00</published>'
+               '<media:group><media:thumbnail url="https://i.ytimg.com/vi/abc/hqdefault.jpg"/></media:group></entry></feed>')
+        v = external.parse_youtube_feed(xml)[0]
+        self.assertEqual((v["url"], v["published"]), ("https://youtu.be/abc", "2026-12-20"))
+
+
+class Pack(unittest.TestCase):
+    def test_offline_build(self):
+        rows = nov_rows()
+        offline = {
+            "https://www.thebroch.online/results/1011/20261127-formartine-united":
+                (FIX / "match_20261127_formartine.html").read_text("utf-8"),
+            "https://www.thebroch.online/results/1011/20261121-invergordon":
+                (FIX / "match_20261121_invergordon.html").read_text("utf-8"),
+            "videos": [], "articles": None,
+            "players": thebroch.merge_season_stats([["Barbour", "Scott", "24", "6", "30"]],
+                                                   [["Barbour", "Scott", "14"], ["Sopel", "Aidan", "1"]]),
+            "table": [{"pos": 1, "club": "Fraserburgh FC", "p": 1, "w": 1, "d": 0, "l": 0, "gf": 2, "ga": 0,
+                       "gd": 2, "pts": 3}],
+        }
+        plan = {"issue": 99, "month_label": "DECEMBER 2026", "after": "2026-11-20", "through": "2026-11-27",
+                "built": "2026-11-30", "build_day": "2026-11-30", "publish": "2026-12-03"}
+        with tempfile.TemporaryDirectory() as tmp:
+            res = build.build(plan, rows, CONFIG, Path(tmp), offline=offline)
+            pack = Path(res["pack"])
+            with (pack / "match.csv").open(encoding="utf-8") as fh:
+                matches = list(csv.DictReader(fh))
+            self.assertEqual([m["n"] for m in matches], ["1", "2"])
+            self.assertEqual((matches[0]["home_team"], matches[0]["away_team"], matches[0]["away_score"]),
+                             ("INVERGORDON", "FRASERBURGH", "7"))
+            self.assertEqual(matches[1]["goal2_min"], "83'")
+            self.assertTrue(matches[1]["photo1_img"].endswith(r"datapack\photos\match_2_1.jpg"))
+            with (pack / "record.csv").open(encoding="utf-8") as fh:
+                rec = next(csv.DictReader(fh))
+            self.assertEqual((rec["season"], rec["lt1_team"], rec["lt1_is_broch"]), ("2026/27", "Fraserburgh", "1"))
+            self.assertEqual((rec["pl2_name"], rec["pl2_apps"], rec["pl2_goals"]), ("Aidan Sopel", "0", "1"))
+            self.assertIn("Report missing", res["checklist"])
+            self.assertTrue(Path(res["zip"]).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

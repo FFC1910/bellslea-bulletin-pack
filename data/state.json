@@ -1,0 +1,15 @@
+{
+  "issues": [
+    {
+      "issue": 35,
+      "month_label": "DECEMBER 2026",
+      "after": "2026-10-31",
+      "through": "2026-11-27",
+      "build_day": "2026-11-30",
+      "publish": "2026-12-03",
+      "built": "2026-11-30",
+      "seed": true
+    }
+  ],
+  "note": "Issue 35 was made by hand; it is here only so issue 36 knows where to start."
+}

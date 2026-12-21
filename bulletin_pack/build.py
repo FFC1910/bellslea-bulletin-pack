@@ -1,0 +1,473 @@
+"""Build the Bellslea Bulletin data pack.
+
+    python bulletin_pack/build.py                 # daily run: builds only on build day
+    python bulletin_pack/build.py --date 2026-12-21 --dry-run   # as if it were that day, no state change
+    python bulletin_pack/build.py --issue 36      # rebuild an issue already built
+    python bulletin_pack/build.py --force         # build the latest due month now
+
+The pack goes to output/bulletin-<issue>-datapack/ and output/bulletin-<issue>-datapack.zip.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import shutil
+import sys
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import external  # noqa: E402
+import factcheck  # noqa: E402
+import schedule  # noqa: E402
+import style  # noqa: E402
+import thebroch  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG = ROOT / "config.json"
+STATE = ROOT / "data" / "state.json"
+REPORTS = ROOT / "reports"
+OVERRIDES = ROOT / "overrides"
+STATIC = ROOT / "static"
+OUTPUT = ROOT / "output"
+
+MAX_STARTERS, MAX_SUBS, MAX_GOALS, MAX_PHOTOS = 11, 9, 10, 4
+MAX_FIXTURES, MAX_TABLE, MAX_PLAYERS = 60, 18, 45
+
+
+def load_json(path: Path, default: Any) -> Any:
+    return json.loads(path.read_text("utf-8")) if path.exists() else default
+
+
+def uk_today() -> date:
+    return datetime.now(ZoneInfo("Europe/London")).date()
+
+
+# ----- data ---------------------------------------------------------------------------
+def season_rows(day: date) -> list[dict[str, Any]]:
+    start, end = schedule.season_bounds(day)
+    return thebroch.match_rows(start, end, "all")
+
+
+def match_record(row: dict[str, Any], page: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    """One first-team game, from the list row plus its result page."""
+    side = row["side"]
+    ffc, opp = row["ffc"], row["opp"]
+    home_team = page["home_team"] or (style.BROCH if side != "A" else row["opponent"])
+    away_team = page["away_team"] or (row["opponent"] if side != "A" else style.BROCH)
+    home_score = page["home_score"] if page["home_score"] is not None else (ffc if side != "A" else opp)
+    away_score = page["away_score"] if page["away_score"] is not None else (opp if side != "A" else ffc)
+    extra = " ".join(re.findall(r"\(([^)]*)\)", row["score_text"])) or (
+        "aet" if re.search(r"\baet\b", row["score_text"], re.I) else "")
+    rec = {
+        "date": row["date"], "opponent": row["opponent"], "side": side,
+        "venue": page["venue"] or row["venue"], "competition": page["competition"] or row["competition"],
+        "ffc": ffc, "opp": opp, "extra": extra.upper(),
+        "home_team": home_team, "away_team": away_team, "home_score": home_score, "away_score": away_score,
+        "half_time": page["half_time"], "starters": page["starters"], "subs": page["subs"],
+        "goals": page["goals"], "url": row["url"],
+    }
+    rec["competition_label"] = style.competition_label(rec["competition"], config["competition_names"])
+    return rec
+
+
+def report_for(match_day: str) -> tuple[str, dict[str, Any] | None]:
+    text_path = REPORTS / f"{match_day}.txt"
+    check_path = REPORTS / f"{match_day}.json"
+    text = text_path.read_text("utf-8").strip() if text_path.exists() else ""
+    return text, load_json(check_path, None)
+
+
+# ----- CSV writing --------------------------------------------------------------------
+def win_path(config: dict[str, Any], *parts: str) -> str:
+    return "\\".join([config["pack_dir_windows"].rstrip("\\"), *parts])
+
+
+def write_csv(path: Path, header: list[str], rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=header, extrasaction="ignore")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: ("" if r.get(k) is None else r.get(k)) for k in header})
+
+
+def match_header() -> list[str]:
+    h = ["n", "home_team", "home_score", "away_team", "away_score", "competition", "match_date", "standfirst"]
+    h += [f"start{i}_{f}" for i in range(1, MAX_STARTERS + 1) for f in ("no", "name")]
+    h += [f"sub{i}_{f}" for i in range(1, MAX_SUBS + 1) for f in ("no", "name")]
+    h += [f"goal{i}_{f}" for i in range(1, MAX_GOALS + 1) for f in ("min", "name")]
+    h += [f"photo{i}_{f}" for i in range(1, MAX_PHOTOS + 1) for f in ("img", "caption")]
+    h += ["highlights_url", "highlights_thumb_img"]
+    return h
+
+
+def match_row(n: int, m: dict[str, Any], config: dict[str, Any], highlights: dict[str, str] | None,
+              thumb_saved: bool) -> dict[str, Any]:
+    d = date.fromisoformat(m["date"])
+    row: dict[str, Any] = {
+        "n": n, "home_team": style.club_name(m["home_team"]).upper(), "home_score": m["home_score"],
+        "away_team": style.club_name(m["away_team"]).upper(), "away_score": m["away_score"],
+        "competition": m["competition_label"], "match_date": style.score_block_date(d),
+        "standfirst": style.standfirst(m),
+    }
+    for i, p in enumerate(m["starters"][:MAX_STARTERS], 1):
+        row[f"start{i}_no"], row[f"start{i}_name"] = p["no"], p["name"]
+    for i, p in enumerate(m["subs"][:MAX_SUBS], 1):
+        row[f"sub{i}_no"], row[f"sub{i}_name"] = p["no"], p["name"]
+    for i, g in enumerate(m["goals"][:MAX_GOALS], 1):
+        row[f"goal{i}_min"], row[f"goal{i}_name"] = (f"{g['minute']}'" if g["minute"] else ""), g["name"]
+    for i in range(1, MAX_PHOTOS + 1):
+        row[f"photo{i}_img"] = win_path(config, "photos", f"match_{n}_{i}.jpg")
+    if highlights:
+        row["highlights_url"] = highlights["url"]
+        if thumb_saved:
+            row["highlights_thumb_img"] = win_path(config, "photos", f"match_{n}_hl.jpg")
+    return row
+
+
+def table_fields(table: list[dict[str, Any]]) -> dict[str, Any]:
+    row: dict[str, Any] = {}
+    for i, t in enumerate(table[:MAX_TABLE], 1):
+        row.update({f"lt{i}_pos": t["pos"], f"lt{i}_team": style.club_name(t["club"]), f"lt{i}_p": t["p"],
+                    f"lt{i}_w": t["w"], f"lt{i}_d": t["d"], f"lt{i}_l": t["l"], f"lt{i}_gd": t["gd"],
+                    f"lt{i}_pts": t["pts"], f"lt{i}_is_broch": "1" if style.is_broch(t["club"]) else ""})
+    return row
+
+
+def table_header() -> list[str]:
+    return [f"lt{i}_{f}" for i in range(1, MAX_TABLE + 1)
+            for f in ("pos", "team", "p", "w", "d", "l", "gd", "pts", "is_broch")]
+
+
+def record_header() -> list[str]:
+    h = ["season"]
+    h += [f"fx{i}_{f}" for i in range(1, MAX_FIXTURES + 1)
+          for f in ("day", "date", "opponent", "venue", "comp", "score")]
+    h += table_header()
+    h += [f"pl{i}_{f}" for i in range(1, MAX_PLAYERS + 1) for f in ("name", "start", "sub", "apps", "goals")]
+    return h
+
+
+def fixture_score(r: dict[str, Any]) -> str:
+    if r["ffc"] is not None:
+        return f"{r['ffc']}-{r['opp']}"
+    return r.get("status") or ""
+
+
+def record_row(season: str, fixtures: list[dict[str, Any]], table: list[dict[str, Any]],
+               players: list[dict[str, Any]]) -> dict[str, Any]:
+    row: dict[str, Any] = {"season": schedule.magazine_season(season)}
+    for i, r in enumerate(fixtures[:MAX_FIXTURES], 1):
+        d = date.fromisoformat(r["date"])
+        row.update({f"fx{i}_day": f"{d:%a}", f"fx{i}_date": f"{d:%d/%m/%y}", f"fx{i}_opponent": r["opponent"],
+                    f"fx{i}_venue": r["side"], f"fx{i}_comp": r["competition"], f"fx{i}_score": fixture_score(r)})
+    row.update(table_fields(table))
+    for i, p in enumerate(players[:MAX_PLAYERS], 1):
+        row.update({f"pl{i}_name": p["name"], f"pl{i}_start": p["start"], f"pl{i}_sub": p["sub"],
+                    f"pl{i}_apps": p["apps"], f"pl{i}_goals": p["goals"]})
+    return row
+
+
+def apply_overrides(pack: Path, issue: int) -> list[str]:
+    """Copy overrides/<issue>/ over the pack; fields.csv changes single CSV cells."""
+    src = OVERRIDES / str(issue)
+    applied: list[str] = []
+    if not src.exists():
+        return applied
+    for f in sorted(src.rglob("*")):
+        rel = f.relative_to(src)
+        if f.is_dir() or rel.as_posix() in ("fields.csv", "README.md") or f.name == ".gitkeep":
+            continue
+        dest = pack / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dest)
+        applied.append(rel.as_posix())
+    fields = src / "fields.csv"
+    if fields.exists():
+        with fields.open(encoding="utf-8") as fh:
+            changes = list(csv.DictReader(fh))
+        for ch in changes:
+            target = pack / ch["file"]
+            if not target.exists():
+                print(f"Warning: override for missing file {ch['file']}")
+                continue
+            with target.open(encoding="utf-8", newline="") as fh:
+                reader = csv.DictReader(fh)
+                header, rows = list(reader.fieldnames or []), list(reader)
+            if ch["field"] not in header:
+                print(f"Warning: {ch['file']} has no field {ch['field']}")
+                continue
+            for r in rows:
+                if str(r.get("n", "1")) == str(ch.get("n") or "1") or "n" not in header:
+                    r[ch["field"]] = ch["value"]
+            with target.open("w", encoding="utf-8", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=header)
+                w.writeheader()
+                w.writerows(rows)
+            applied.append(f"{ch['file']} n={ch.get('n') or '1'} {ch['field']}")
+    return applied
+
+
+# ----- the pack -----------------------------------------------------------------------
+def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], extras: list[dict[str, Any]],
+              config: dict[str, Any], notes: list[str], overrides: list[str]) -> str:
+    L = [f"# Bellslea Bulletin {issue} ({plan['month_label'].title()}): data pack checklist", "",
+         f"Built {plan['built']} for publication on {style.long_date(date.fromisoformat(plan['publish']))}. "
+         f"Covers first-team games from {style.long_date(date.fromisoformat(matches[0]['date']))} "
+         f"to {style.long_date(date.fromisoformat(plan['through']))}." if matches else "No first-team games.",
+         ""]
+    if notes:
+        L += ["## Warnings", ""] + [f"- {n}" for n in notes] + [""]
+    L += ["## Match Action spreads", ""]
+    for n, (m, x) in enumerate(zip(matches, extras), 1):
+        d = date.fromisoformat(m["date"])
+        title = (f"{style.club_name(m['home_team'])} {m['home_score']}-{m['away_score']} "
+                 f"{style.club_name(m['away_team'])}")
+        L += [f"### {n}. {title} ({style.long_date(d)}, {m['competition']})", ""]
+        if x["report_words"]:
+            mism = x["report_mismatches"]
+            state = "no mismatches" if not mism else f"**{mism} mismatch{'es' if mism != 1 else ''}**, see the report issue"
+            L.append(f"- [x] Report: `text/match_{n}_report.txt` ({x['report_words']} words, {state})")
+        else:
+            L.append(f"- [ ] **Report missing.** Paste your rewrite into a new issue labelled `report` "
+                     f"with the date {d.isoformat()}, then re-run the pack.")
+        pj = x["links"]["pj_found"]
+        if pj:
+            L += [f"  - P&J: [{a['title']}]({a['url']})" for a in pj]
+        else:
+            why = "the P&J site blocked the automatic check" if pj is None else "nothing found automatically"
+            L.append(f"  - P&J ({why}): [Highland League page]({external.PJ_HIGHLAND_LEAGUE}) · "
+                     f"[search for this match]({x['links']['pj_search']})")
+        L.append(f"- [ ] Photos: save four picks as `photos/match_{n}_1.jpg` to `photos/match_{n}_4.jpg` "
+                 f"([SmugMug]({config['smugmug_url']})) and write the captions")
+        if x["highlights"]:
+            L.append(f"- [x] Highlights: [{x['highlights']['title']}]({x['highlights']['url']})")
+        else:
+            L.append(f"- [ ] Highlights: none found on the club channel yet; add `highlights_url` by override if needed")
+        L.append(f"- Standfirst (overwrite if you like): {style.standfirst(m)}")
+        L.append(f"- Club site: {m['url']}")
+        L.append("")
+    L += ["## Other pages", "",
+          f"- [x] For the Record (`record.csv`): {plan['fixtures']} fixtures, {plan['players']} players, "
+          f"league table as of {style.long_date(date.fromisoformat(plan['built']))}",
+          f"- [x] Highland League round-up table (`league_table.csv`): {plan['table_title']}",
+          "- [ ] Round-up text, cover, openers and the rest: by hand for now", ""]
+    if overrides:
+        L += ["## Overrides applied", ""] + [f"- {o}" for o in overrides] + [""]
+    L += ["## In Affinity", "",
+          "1. Unzip into the `datapack` folder beside `Magazine_MASTER.afpub`, replacing last issue's "
+          "(skip if the Google Drive delivery is set up). Keep any photos you've already saved there.",
+          "2. Open each template in `templates`, refresh its data source in the Data Merge Manager, and Generate.",
+          "3. Copy the generated pages into this issue's copy of `Magazine_MASTER.afpub`.", "",
+          "To change anything in the pack, commit to `overrides/" + str(issue) + "/` and re-run the "
+          "*Bulletin data pack* workflow with this issue number.", ""]
+    return "\n".join(L)
+
+
+def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, Any], out_root: Path,
+          offline: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build the pack described by `plan` (issue, month_label, after, through, built, publish)."""
+    issue = plan["issue"]
+    name = f"bulletin-{issue}-datapack"
+    pack = out_root / name
+    if pack.exists():
+        shutil.rmtree(pack)
+    for sub in ("text", "photos", "static"):
+        (pack / sub).mkdir(parents=True, exist_ok=True)
+    notes: list[str] = []
+    offline = offline or {}
+
+    games = [r for r in schedule.first_team(rows)
+             if plan["after"] < r["date"] <= plan["through"] and r["ffc"] is not None]
+    matches: list[dict[str, Any]] = []
+    for r in games:
+        if not r["url"]:
+            notes.append(f"No result page for {r['date']} {r['opponent']}; its spread was left out.")
+            continue
+        html = offline.get(r["url"]) or thebroch.fetch(r["url"])
+        matches.append(match_record(r, thebroch.parse_match_page(html), config))
+    unplayed = [r for r in schedule.first_team(rows) if plan["after"] < r["date"] <= plan["through"]
+                and r["ffc"] is None]
+    for r in unplayed:
+        notes.append(f"{r['date']} {r['opponent']} has no result on the club site yet.")
+
+    try:
+        videos = offline["videos"] if "videos" in offline else external.youtube_videos(config["youtube_channel_id"])
+    except Exception as exc:  # noqa: BLE001
+        videos = []
+        notes.append(f"Couldn't read the club YouTube channel ({type(exc).__name__}); highlights links are empty.")
+    articles = offline.get("articles") if "articles" in offline else external.pj_articles()
+
+    squad: list[str] = []
+    try:
+        players = offline["players"] if "players" in offline else thebroch.scrape_season_stats(
+            schedule.season_of(date.fromisoformat(plan["through"])))
+        squad = [p["name"] for p in players]
+    except Exception as exc:  # noqa: BLE001
+        players = []
+        notes.append(f"Couldn't read appearances and goals ({str(exc)[:150]}); the record page has no player rows.")
+    try:
+        table = offline["table"] if "table" in offline else thebroch.scrape_hfl_table()
+    except Exception as exc:  # noqa: BLE001
+        table = []
+        notes.append(f"Couldn't read the Highland League table ({str(exc)[:150]}).")
+
+    match_rows, extras = [], []
+    for n, m in enumerate(matches, 1):
+        d = date.fromisoformat(m["date"])
+        hl = external.find_highlights(videos, d, m["opponent"])
+        thumb = False
+        if hl and hl.get("thumb") and not offline:
+            thumb = external.download(hl["thumb"], str(pack / "photos" / f"match_{n}_hl.jpg"))
+        match_rows.append(match_row(n, m, config, hl, thumb))
+        text, _ = report_for(m["date"])
+        result = None
+        if text:
+            (pack / "text" / f"match_{n}_report.txt").write_text(text + "\n", "utf-8")
+            result = factcheck.check_report(text, m, squad)
+        extras.append({"highlights": hl, "links": external.match_links(m, articles),
+                       "report_words": result["words"] if result else 0,
+                       "report_mismatches": result["mismatches"] if result else 0})
+    write_csv(pack / "match.csv", match_header(), match_rows)
+
+    through = date.fromisoformat(plan["through"])
+    season = schedule.season_of(through)
+    fixtures = [r for r in rows if r["team"] == "First Team"]
+    write_csv(pack / "record.csv", record_header(), [record_row(season, fixtures, table, players)])
+    title = f"LEAGUE TABLE: BEGINNING OF {plan['month_label'].split()[0]}"
+    write_csv(pack / "league_table.csv", ["table_title"] + table_header(),
+              [{"table_title": title, **table_fields(table)}])
+    write_csv(pack / "issue.csv", ["issue_no", "month_label", "cover_img"],
+              [{"issue_no": issue, "month_label": plan["month_label"],
+                "cover_img": win_path(config, "photos", "cover.jpg")}])
+    if STATIC.exists():
+        for f in STATIC.glob("*.csv"):
+            shutil.copy2(f, pack / "static" / f.name)
+    overrides = apply_overrides(pack, issue)
+
+    plan = {**plan, "fixtures": min(len(fixtures), MAX_FIXTURES), "players": min(len(players), MAX_PLAYERS),
+            "table_title": title, "matches": len(matches)}
+    if len(fixtures) > MAX_FIXTURES:
+        notes.append(f"{len(fixtures)} fixtures this season; only the first {MAX_FIXTURES} fit the record page.")
+    if len(players) > MAX_PLAYERS:
+        notes.append(f"{len(players)} players used; only {MAX_PLAYERS} fit the record page.")
+    for m in matches:
+        if len(m["subs"]) > MAX_SUBS:
+            notes.append(f"{m['date']}: {len(m['subs'])} subs named; only {MAX_SUBS} fit.")
+        if len(m["goals"]) > MAX_GOALS:
+            notes.append(f"{m['date']}: {len(m['goals'])} goals; only {MAX_GOALS} fit.")
+    text = checklist(issue, plan, matches, extras, config, notes, overrides)
+    (pack / "CHECKLIST.md").write_text(text, "utf-8")
+    (pack / "ISSUE.txt").write_text(f"{issue}\n", "utf-8")
+
+    zip_path = shutil.make_archive(str(out_root / name), "zip", root_dir=out_root, base_dir=name)
+    return {**plan, "pack": str(pack), "zip": zip_path, "checklist": text, "notes": notes,
+            "missing_reports": [m["date"] for m, x in zip(matches, extras) if not x["report_words"]]}
+
+
+# ----- planning -----------------------------------------------------------------------
+def month_label(year: int, month: int) -> str:
+    y, m = schedule.month_after(year, month)
+    return date(y, m, 1).strftime("%B %Y").upper()
+
+
+def plan_for(rows: list[dict[str, Any]], state: dict[str, Any], today: date, *, force: bool,
+             issue: int | None) -> dict[str, Any] | None:
+    issues = state.get("issues", [])
+    if issue is not None:
+        prev = next((i for i in issues if i["issue"] == issue), None)
+        if prev is None:
+            raise SystemExit(f"Issue {issue} hasn't been built yet; nothing to rebuild.")
+        return {**prev, "rebuild": True}
+    due = schedule.due_month(rows, today)
+    if due is None and force:
+        # the most recent month whose build day has passed
+        for back in range(0, 3):
+            y, m = today.year, today.month - back
+            while m < 1:
+                y, m = y - 1, m + 12
+            last = schedule.last_match_of_month(rows, y, m)
+            if last and last < today:
+                due = (y, m, last)
+                break
+    if due is None:
+        return None
+    year, month, last = due
+    latest = max(issues, key=lambda i: i["issue"]) if issues else None
+    if latest and latest["through"] >= last.isoformat():
+        print(f"Issue {latest['issue']} already covers up to {latest['through']}; nothing new to build.")
+        return None
+    b = schedule.build_day_after(last)
+    return {
+        "issue": (latest["issue"] + 1) if latest else 1,
+        "month_label": month_label(year, month),
+        "after": latest["through"] if latest else "0000-00-00",
+        "through": last.isoformat(),
+        "built": today.isoformat(),
+        "build_day": b.isoformat(),
+        "publish": schedule.publish_day(b).isoformat(),
+        "rebuild": False,
+    }
+
+
+def set_output(**values: Any) -> None:
+    path = os.environ.get("GITHUB_OUTPUT")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as fh:
+        for k, v in values.items():
+            if isinstance(v, str) and "\n" in v:
+                fh.write(f"{k}<<__EOF__\n{v}\n__EOF__\n")
+            else:
+                fh.write(f"{k}={v}\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--date", help="run as if today were this date (YYYY-MM-DD)")
+    ap.add_argument("--force", action="store_true", help="build the latest month now, even if not build day")
+    ap.add_argument("--issue", type=int, help="rebuild an issue that was already built")
+    ap.add_argument("--dry-run", action="store_true", help="don't record the build in data/state.json")
+    args = ap.parse_args(argv)
+
+    config = load_json(CONFIG, {})
+    state = load_json(STATE, {"issues": []})
+    today = date.fromisoformat(args.date) if args.date else uk_today()
+    rows = season_rows(today)
+
+    for u in schedule.upcoming(rows, today):
+        print(f"{u['month']}: last first-team match {u['last_match']}, build {u['build']}, publish {u['publish']}")
+
+    plan = plan_for(rows, state, today, force=args.force, issue=args.issue)
+    if plan is None:
+        print(f"{today}: not a build day.")
+        set_output(built="false")
+        return 0
+    if plan.get("rebuild"):
+        plan["built"] = today.isoformat()
+        rows = season_rows(date.fromisoformat(plan["through"]))
+
+    result = build(plan, rows, config, OUTPUT)
+    print(result["checklist"])
+
+    if not plan.get("rebuild") and not args.dry_run:
+        keep = {k: plan[k] for k in ("issue", "month_label", "after", "through", "build_day", "publish", "built")}
+        state.setdefault("issues", []).append(keep)
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(state, indent=2) + "\n", "utf-8")
+
+    set_output(built="true", issue=str(plan["issue"]), month_label=plan["month_label"],
+               zip=result["zip"], checklist_path=str(Path(result["pack"]) / "CHECKLIST.md"),
+               rebuild=str(bool(plan.get("rebuild"))).lower())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

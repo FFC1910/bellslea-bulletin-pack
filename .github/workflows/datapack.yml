@@ -1,0 +1,147 @@
+name: Bulletin data pack
+
+# Runs every morning. It finds the month's last first-team match and builds the pack only
+# on the Monday of the week after it (the magazine comes out that Thursday). Other days it
+# just prints the coming build days.
+#
+# Each build:
+#   - attaches bulletin-<issue>-datapack.zip to a GitHub release called bulletin-<issue>
+#     (GitHub issues can't take file attachments from an Action, so the issue links to it)
+#   - opens a "Bulletin <issue> data pack ready" issue with the checklist
+#   - optionally copies the pack into the Google Drive datapack folder (if RCLONE_CONFIG is set)
+#
+# Re-run by hand with an issue number to rebuild that pack (after a report or an override).
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: 'Rebuild this issue number (blank = normal daily run)'
+        required: false
+        default: ''
+      date:
+        description: 'Run as if today were this date (YYYY-MM-DD, blank = today)'
+        required: false
+        default: ''
+      force:
+        description: 'Build the latest month now, even if today is not build day'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: datapack
+  cancel-in-progress: false
+
+jobs:
+  datapack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_RCLONE: ${{ secrets.RCLONE_CONFIG != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Tests
+        run: python -m unittest discover -s bulletin_pack -p 'test_*.py' -v
+
+      - name: Build
+        id: build
+        env:
+          INPUT_ISSUE: ${{ github.event.inputs.issue }}
+          INPUT_DATE: ${{ github.event.inputs.date }}
+          INPUT_FORCE: ${{ github.event.inputs.force }}
+        run: |
+          ARGS=""
+          if [ -n "$INPUT_ISSUE" ]; then ARGS="$ARGS --issue $INPUT_ISSUE"; fi
+          if [ -n "$INPUT_DATE" ]; then ARGS="$ARGS --date $INPUT_DATE"; fi
+          if [ "$INPUT_FORCE" = "true" ]; then ARGS="$ARGS --force"; fi
+          python bulletin_pack/build.py $ARGS
+
+      - name: Record the build
+        if: steps.build.outputs.built == 'true' && steps.build.outputs.rebuild != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/state.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Record Bulletin ${{ steps.build.outputs.issue }} data pack"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi
+
+      - name: Attach the zip to a release
+        if: steps.build.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.build.outputs.issue }}
+          LABEL: ${{ steps.build.outputs.month_label }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          TAG="bulletin-$ISSUE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" --title "Bulletin $ISSUE ($LABEL) data pack" \
+              --notes "Data pack for Bellslea Bulletin $ISSUE. The checklist is in the matching issue."
+          fi
+
+      - name: Open or update the issue
+        if: steps.build.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.build.outputs.issue }}
+          CHECKLIST: ${{ steps.build.outputs.checklist_path }}
+        run: |
+          gh label create datapack --color 0b3d91 --description "Bellslea Bulletin data pack" --force
+          TITLE="Bulletin $ISSUE data pack ready"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/bulletin-$ISSUE/bulletin-$ISSUE-datapack.zip"
+          { echo "**Download:** [bulletin-$ISSUE-datapack.zip]($URL)"; echo; cat "$CHECKLIST"; } > body.md
+          NUM=$(gh issue list --label datapack --state all --search "\"$TITLE\" in:title" --json number,title \
+                --jq ".[] | select(.title == \"$TITLE\") | .number" | head -1)
+          if [ -n "$NUM" ]; then
+            gh issue edit "$NUM" --body-file body.md
+            gh issue comment "$NUM" --body "Pack rebuilt; the zip and the checklist above are up to date."
+          else
+            gh issue create --title "$TITLE" --label datapack --body-file body.md
+          fi
+
+      - name: Copy to Google Drive (optional)
+        if: steps.build.outputs.built == 'true' && env.HAS_RCLONE == 'true'
+        env:
+          RCLONE_CONFIG: ${{ secrets.RCLONE_CONFIG }}
+          ISSUE: ${{ steps.build.outputs.issue }}
+          DRIVE_DIR: ${{ vars.DRIVE_DATAPACK_DIR || 'gdrive:2026-27 Broch/Bellslea Bulletin 2026-27' }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONFIG" > ~/.config/rclone/rclone.conf
+          OLD=$(rclone cat "$DRIVE_DIR/datapack/ISSUE.txt" 2>/dev/null | tr -d '[:space:]' || true)
+          if [ -n "$OLD" ] && [ "$OLD" != "$ISSUE" ]; then
+            echo "Moving issue $OLD's pack to datapack-archive/bulletin-$OLD"
+            rclone moveto "$DRIVE_DIR/datapack" "$DRIVE_DIR/datapack-archive/bulletin-$OLD"
+          fi
+          # copy, never sync: photos saved by hand into datapack/photos are left alone
+          rclone copy "output/bulletin-$ISSUE-datapack" "$DRIVE_DIR/datapack"
+
+      - name: Keep the pack as a workflow artifact
+        if: steps.build.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bulletin-${{ steps.build.outputs.issue }}-datapack
+          path: output/bulletin-*-datapack/
+          retention-days: 30
