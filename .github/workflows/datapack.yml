@@ -63,9 +63,9 @@ jobs:
     env:
       HAS_RCLONE: ${{ secrets.RCLONE_CONFIG != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -176,7 +176,7 @@ jobs:
 
       - name: Keep the pack as a workflow artifact
         if: steps.build.outputs.built == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bulletin-${{ steps.build.outputs.issue }}-datapack${{ github.event.inputs.preview == 'true' && '-preview' || '' }}
           path: output/bulletin-*-datapack/
