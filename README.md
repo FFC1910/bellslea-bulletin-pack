@@ -64,6 +64,10 @@ No AI service is called; the checks are plain comparisons with the match data.
 Put files in `overrides/<issue>/` (see `overrides/README.md`), then run the *Bulletin data
 pack* workflow by hand with the issue number.
 
+**Preview:** run the workflow by hand with *preview* ticked. It builds the latest month as
+it stands and puts the pack on the run page under Artifacts. It opens no issue, makes no
+release, copies nothing to Drive and doesn't record the build.
+
 Other manual runs: **date** runs it as if it were that day; **force** builds the latest
 month now.
 

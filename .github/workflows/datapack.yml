@@ -10,6 +10,9 @@ name: Bulletin data pack
 #   - opens a "Bulletin <issue> data pack ready" issue with the checklist
 #   - optionally copies the pack into the Google Drive datapack folder (if RCLONE_CONFIG is set)
 #
+# Run by hand with "preview" ticked to see what a pack looks like right now: it builds the
+# latest month and keeps it as a download on the run page, and changes nothing else.
+#
 # Re-run by hand with an issue number to rebuild that pack (after a report or an override).
 
 on:
@@ -27,6 +30,11 @@ on:
         default: ''
       force:
         description: 'Build the latest month now, even if today is not build day'
+        type: boolean
+        required: false
+        default: false
+      preview:
+        description: 'Preview only: build the latest month and keep it as a download (no issue, release, Drive copy or state change)'
         type: boolean
         required: false
         default: false
@@ -65,15 +73,17 @@ jobs:
           INPUT_ISSUE: ${{ github.event.inputs.issue }}
           INPUT_DATE: ${{ github.event.inputs.date }}
           INPUT_FORCE: ${{ github.event.inputs.force }}
+          INPUT_PREVIEW: ${{ github.event.inputs.preview }}
         run: |
           ARGS=""
           if [ -n "$INPUT_ISSUE" ]; then ARGS="$ARGS --issue $INPUT_ISSUE"; fi
           if [ -n "$INPUT_DATE" ]; then ARGS="$ARGS --date $INPUT_DATE"; fi
           if [ "$INPUT_FORCE" = "true" ]; then ARGS="$ARGS --force"; fi
+          if [ "$INPUT_PREVIEW" = "true" ]; then ARGS="$ARGS --force --dry-run"; fi
           python bulletin_pack/build.py $ARGS
 
       - name: Record the build
-        if: steps.build.outputs.built == 'true' && steps.build.outputs.rebuild != 'true'
+        if: steps.build.outputs.built == 'true' && steps.build.outputs.rebuild != 'true' && github.event.inputs.preview != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -85,7 +95,7 @@ jobs:
           fi
 
       - name: Attach the zip to a release
-        if: steps.build.outputs.built == 'true'
+        if: steps.build.outputs.built == 'true' && github.event.inputs.preview != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ steps.build.outputs.issue }}
@@ -101,7 +111,7 @@ jobs:
           fi
 
       - name: Open or update the issue
-        if: steps.build.outputs.built == 'true'
+        if: steps.build.outputs.built == 'true' && github.event.inputs.preview != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ steps.build.outputs.issue }}
@@ -121,7 +131,7 @@ jobs:
           fi
 
       - name: Copy to Google Drive (optional)
-        if: steps.build.outputs.built == 'true' && env.HAS_RCLONE == 'true'
+        if: steps.build.outputs.built == 'true' && env.HAS_RCLONE == 'true' && github.event.inputs.preview != 'true'
         env:
           RCLONE_CONFIG: ${{ secrets.RCLONE_CONFIG }}
           ISSUE: ${{ steps.build.outputs.issue }}
@@ -142,6 +152,6 @@ jobs:
         if: steps.build.outputs.built == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: bulletin-${{ steps.build.outputs.issue }}-datapack
+          name: bulletin-${{ steps.build.outputs.issue }}-datapack${{ github.event.inputs.preview == 'true' && '-preview' || '' }}
           path: output/bulletin-*-datapack/
           retention-days: 30
