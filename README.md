@@ -57,16 +57,20 @@ Plain-rule drafts (no AI) for you to rewrite:
 
 - **Openers:** one sentence for the whole run ("December began with a comprehensive 4-0 win
   over Rothes at Bellslea, followed by…") and one per game, at the top of the Match Action sheet
-  and in `text/openers.txt`. Late winners and equalisers (85th minute on) are called out, and so
-  are cup rounds and finals.
+  and in `text/openers.txt`. Comebacks, late winners and equalisers (85th minute on, for or
+  against), cup rounds and finals are called out.
 - **Round-up:** a paragraph on the top of the table, Fraserburgh's record and position change,
-  the form side, big climbers and fallers, the biggest win, the highest-scoring game and the
-  bottom club. It's on the **Round-up** sheet with the table (and each club's position at the
+  the form side, big climbers and fallers, the biggest win, the highest-scoring game, hat-tricks
+  and the bottom club. It's on the **Round-up** sheet with the table (and each club's position at the
   start of the period) and the period's league results, and in `text/roundup.txt`.
 
-League results come from the Highland League site's Fixtures page, which only shows the
-current month, so every daily run saves them to `data/hfl_results.json`. The start-of-period
-table is worked out by taking the period's results off the current table.
+League results come from BBC Sport's Highland League month pages, which also give every
+team's scorers, half-time scores, own goals and red cards. That lets the drafts mention
+hat-tricks, comebacks and late equalisers conceded. If BBC can't be read, the Highland League
+site's results are used (every daily run saves them to `data/hfl_results.json`, because that
+site only shows the current month). The start-of-period table is worked out by taking the
+period's results off the current table. Fraserburgh's own scorers and minutes always come from
+the club site.
 
 ## Shirt numbers
 

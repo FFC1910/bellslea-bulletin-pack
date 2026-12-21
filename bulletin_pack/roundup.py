@@ -1,8 +1,8 @@
 """Drafts for the Highland League round-up and the Match Action openers.
 
-League results come from the Highland League site's Fixtures page, which always shows the
-whole current month. Every daily run saves the results it sees to data/hfl_results.json, so a
-month is complete by the time its pack is built. The table at the start of the period is
+League results come from BBC Sport's month pages (see bbc.py), which give every team's scorers.
+If BBC can't be read, the Highland League site's Fixtures page is used instead: it only shows
+the current month, so every daily run saves its results to data/hfl_results.json. The table at the start of the period is
 worked out by taking that period's league results off the current table.
 
 Everything here is a draft from plain rules, no AI: the editor rewrites it as they like.
@@ -138,7 +138,8 @@ def _record(f: dict[str, int]) -> str:
     return ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1] if parts else "didn't play"
 
 
-def draft_roundup(table: list[dict[str, Any]], games: list[dict[str, Any]], period: str) -> str:
+def draft_roundup(table: list[dict[str, Any]], games: list[dict[str, Any]], period: str,
+                  hat_tricks: list[dict[str, Any]] | None = None) -> str:
     """A draft of the Highland League round-up for the period ('December', 'December and January')."""
     if not table or not games:
         return ""
@@ -207,6 +208,15 @@ def draft_roundup(table: list[dict[str, Any]], games: list[dict[str, Any]], peri
         out.append(f"The highest-scoring game was {high['home']} {high['hg']}-{high['ag']} {high['away']}, "
                    f"{high['hg'] + high['ag']} goals on {style.long_date(date.fromisoformat(high['date']))}.")
 
+    if hat_tricks:
+        bits = []
+        for h in hat_tricks:
+            d = date.fromisoformat(h["date"])
+            what = "a hat-trick" if h["goals"] == 3 else f"{h['goals']} goals"
+            bits.append(f"{h['name']} scored {what} for {h['team']} against {h['rival']} on {style.long_date(d)}")
+        out.append("; ".join(bits[:3]) + ".")
+        out[-1] = out[-1][0].upper() + out[-1][1:]
+
     bottom = now[-1]
     bf = _form(games, bottom["club"])
     out.append(f"At the bottom, {bottom['club']} have {bottom['pts']} points"
@@ -228,9 +238,14 @@ def describe(m: dict[str, Any]) -> str:
     minutes = [int(re.match(r"\d+", g["minute"]).group()) for g in m.get("goals", [])
                if re.match(r"\d+", g.get("minute", ""))]
     late = bool(minutes) and max(minutes) >= 85
+    against = [g["minute"] for g in m.get("opp_goals", []) if not g.get("own_goal")]
+    late_against = bool(against) and max(against) >= 85 and max(against) > max(minutes, default=0)
+    behind_at_ht = m.get("ht_us") is not None and m.get("ht_them") is not None and m["ht_us"] < m["ht_them"]
     margin = us - them
     if margin > 0 and rnd == "final":
         return f"lifting the {base} with a {us}-{them} win over {rival} in the final {where}"
+    if margin > 0 and behind_at_ht:
+        return f"coming from behind to beat {rival} {us}-{them}{stage} {where}"
     if margin > 0:
         if margin == 1 and late:
             core = f"a late winner to beat {rival} {us}-{them}"
@@ -238,9 +253,17 @@ def describe(m: dict[str, Any]) -> str:
             adj = "comprehensive" if margin >= 4 else ("convincing" if margin >= 2 else "narrow")
             core = f"a {adj} {us}-{them} win over {rival}"
     elif margin == 0:
-        core = f"a late equaliser to draw {us}-{them} with {rival}" if late else f"a {us}-{them} draw with {rival}"
+        if late_against:
+            core = f"conceding a late equaliser in a {us}-{them} draw with {rival}"
+        elif late:
+            core = f"a late equaliser to draw {us}-{them} with {rival}"
+        else:
+            core = f"a {us}-{them} draw with {rival}"
     else:
-        core = f"{'a heavy' if margin <= -3 else 'a'} {us}-{them} defeat to {rival}"
+        if margin == -1 and late_against:
+            core = f"a late {us}-{them} defeat to {rival}"
+        else:
+            core = f"{'a heavy' if margin <= -3 else 'a'} {us}-{them} defeat to {rival}"
     return f"{core}{stage} {where}"
 
 

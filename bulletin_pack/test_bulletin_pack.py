@@ -21,6 +21,7 @@ import history  # noqa: E402
 import icon  # noqa: E402
 import lineups  # noqa: E402
 import roundup  # noqa: E402
+import bbc  # noqa: E402
 import report_issue  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
@@ -313,6 +314,33 @@ class Roundup(unittest.TestCase):
         self.assertEqual(build.period_name("2026-12-04", "2027-01-30"), "December and January")
 
 
+class BBC(unittest.TestCase):
+    def setUp(self):
+        self.games = bbc.parse_month((FIX / "bbc_hfl_2026_11.html").read_text("utf-8"))
+
+    def test_parse(self):
+        played = [g for g in self.games if g["status"] == "PostEvent"]
+        self.assertEqual((len(self.games), len(played)), (22, 17))
+        inv = bbc.broch_game(self.games, "2026-11-21")
+        self.assertEqual((inv["home"], inv["hg"], inv["ag"], inv["away"]), ("Invergordon", 0, 7, "Fraserburgh"))
+        self.assertEqual(inv["away_goals"][-1]["minute"], 90)  # "90'+1"
+
+    def test_hat_tricks(self):
+        names = {h["name"] for h in bbc.hat_tricks([g for g in self.games if g["status"] == "PostEvent"])}
+        self.assertIn("C. Bunce", names)
+
+    def test_late_equaliser_conceded(self):
+        m = {"ffc": 1, "opp": 1, "opponent": "Turriff United", "competition": "Highland League", "side": "A",
+             "goals": [{"minute": "40", "name": "Logan Watt"}], "ht_us": 1, "ht_them": 0,
+             "opp_goals": [{"name": "X", "minute": 90, "own_goal": False}]}
+        self.assertEqual(roundup.describe(m), "conceding a late equaliser in a 1-1 draw with Turriff United away from home")
+
+    def test_comeback(self):
+        m = {"ffc": 3, "opp": 2, "opponent": "Huntly", "competition": "Highland League", "side": "H",
+             "goals": [{"minute": "60"}, {"minute": "70"}, {"minute": "75"}], "ht_us": 0, "ht_them": 1, "opp_goals": []}
+        self.assertEqual(roundup.describe(m), "coming from behind to beat Huntly 3-2 at Bellslea")
+
+
 class External(unittest.TestCase):
     def test_highlights_match(self):
         vids = [{"title": "Fraserburgh v Formartine United | Aberdeenshire Cup Final 2026/27", "url": "u1",
@@ -361,7 +389,7 @@ class Pack(unittest.TestCase):
             "videos": [], "articles": None,
             "players": thebroch.merge_season_stats([["Barbour", "Scott", "24", "6", "30"]],
                                                    [["Barbour", "Scott", "14"], ["Sopel", "Aidan", "1"]]),
-            "u21": [], "u18": [], "Under 21s": [], "Under 18s": [],
+            "u21": [], "u18": [], "Under 21s": [], "Under 18s": [], "bbc_games": [],
             "lineup:2026-11-27": {"source": "BBC Sport", "starters": [{"number": 1, "name": "Rodrigo Vitols"}],
                                   "subs": []},
             "honours": (FIX / "archive_honours.html").read_text("utf-8"),

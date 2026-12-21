@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import archive_http  # noqa: E402
+import bbc  # noqa: E402
 import external  # noqa: E402
 import factcheck  # noqa: E402
 import history  # noqa: E402
@@ -588,11 +589,29 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
               [{"issue_no": issue, "month_label": plan["month_label"],
                 "cover_img": win_path(config, "photos", "cover.jpg")}])
     season_short = f"{season[:4]}-{season[-1]}"  # 2026-2027 -> 2026-7, as the hand-kept file
-    league = roundup.league_games(offline["hfl_results"] if "hfl_results" in offline else load_json(HFL_RESULTS, {}),
-                                  plan["after"], plan["through"])
+    # League results: BBC Sport (with every team's scorers) first, the saved Highland League
+    # site results if BBC can't be read.
+    try:
+        bbc_games = offline["bbc_games"] if "bbc_games" in offline else bbc.fetch_games(plan["after"], plan["through"])
+    except Exception as exc:  # noqa: BLE001
+        bbc_games = []
+        notes.append(f"Couldn't read BBC Sport's Highland League results ({str(exc)[:120]}); the round-up uses "
+                     "the Highland League site's and has no other teams' scorers.")
+    if bbc_games:
+        league = [g for g in bbc.to_results(bbc_games, roundup.LEAGUE) if g["competition"] == roundup.LEAGUE]
+    else:
+        league = roundup.league_games(offline["hfl_results"] if "hfl_results" in offline
+                                      else load_json(HFL_RESULTS, {}), plan["after"], plan["through"])
+    for m in matches:  # half-time score and the other side's goals, for the openers
+        g = bbc.broch_game(bbc_games, m["date"])
+        if g:
+            home = "fraserburgh" in g["home"].lower()
+            m["ht_us"], m["ht_them"] = (g["ht"] if home else g["ht"][::-1])
+            m["opp_goals"] = g["away_goals" if home else "home_goals"]
     period = period_name(min([m["date"] for m in matches] + [g["date"] for g in league] + [plan["through"]]),
                          plan["through"])
-    roundup_text = roundup.draft_roundup(table, league, period) if table and league else ""
+    roundup_text = (roundup.draft_roundup(table, league, period, bbc.hat_tricks(league) if bbc_games else None)
+                    if table and league else "")
     if not roundup_text:
         notes.append("No Highland League results saved for this period, so there's no round-up draft.")
     openers = roundup.opener_lines(matches, period)
