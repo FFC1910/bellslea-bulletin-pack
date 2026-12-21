@@ -127,32 +127,38 @@ def parse_match(html: str) -> dict[str, Any]:
         if meta is not None and "neutral venue" in clean(meta.get_text(" ")).lower():
             out["neutral"] = True
 
-    ffc = None
-    for h in soup.find_all("h2"):
-        if clean(h.get_text()).lower().startswith("fraserburgh") and h.find_next("h3") is not None:
-            ffc = h
-            break
+    # The Fraserburgh line-up: everything after the "Fraserburgh FC" team heading up to the next
+    # h2 (the other team or the next section), read in page order so wrappers don't matter.
+    ffc = next((h for h in soup.find_all("h2") if clean(h.get_text()).lower().startswith("fraserburgh")
+                and h.find_next("h3") is not None), None)
     if ffc is not None:
-        box = ffc.parent
-        for h3 in box.find_all("h3"):
-            label = clean(h3.get_text()).lower()
-            items = _list_after(h3)
+        label = ""
+        for el in ffc.find_all_next(["h2", "h3", "li"]):
+            if el.name == "h2":
+                break
+            if el.name == "h3":
+                label = clean(el.get_text()).lower()
+                continue
+            a = el.find("a")
+            if a is None:
+                continue
+            name = clean(a.get_text())
             if label == "starting xi":
-                for li in items:
-                    a = li.find("a")
-                    if a is None:
-                        continue
-                    num = clean(li.get_text()).replace(clean(a.get_text()), "").strip()
-                    out["starting"].append({"no": num, "name": clean(a.get_text())})
+                num = clean(el.get_text(" ")).replace(name, "").strip()
+                out["starting"].append({"no": num, "name": name})
             elif label.startswith("subs"):
-                out["subs"] = [clean(li.find("a").get_text()) for li in items if li.find("a")]
-            elif label == "manager":
-                out["manager"] = next((clean(li.find("a").get_text()) for li in items if li.find("a")), "")
+                out["subs"].append(name)
+            elif label == "manager" and not out["manager"]:
+                out["manager"] = name
 
     rep = _heading(soup, "h2", "Match report")
     if rep is not None:
-        body = rep.find_next_sibling()
-        out["report"] = clean(body.get_text(" ")) if body is not None else ""
+        head = clean(rep.get_text())
+        for anc in rep.parents:
+            text = clean(anc.get_text(" "))
+            if len(text) > len(head) + 3:
+                out["report"] = clean(text[text.find(head) + len(head):]) if head in text else text
+                break
     out["has_photo"] = bool(soup.find("a", href=re.compile(r"images/matches/\d+\.jpg")))
     return out
 

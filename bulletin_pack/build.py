@@ -427,6 +427,10 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
         L += [f"- [x] Picked: **{f['season']} {f['competition']}**, Fraserburgh {f['score']} {f['opponent']}"
               f"{', ' + f['venue'] if f['venue'] else ''}{', ' + style.long_date(d) + ' ' + str(d.year) if d else ''}",
               f"  - Archive: {f['archive_url']}",
+              f"  - Line-up: {len([x for x in f['lineup_text'].split('; ') if x])} starters, "
+              f"{len([x for x in f['subs_text'].split('; ') if x])} subs"
+              + (f", manager {f['manager']}" if f.get("manager") else "")
+              + ("; archive note included" if f.get("archive_note") else ""),
               f"- [ ] Report: [British Newspaper Archive search]({f['bna_search_url']}) "
               "(match day to three days after; copy the report under your subscription)",
               "- Not happy with it? Comment `reroll` on this issue and another final is picked.", ""]

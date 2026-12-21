@@ -189,6 +189,12 @@ class History(unittest.TestCase):
         m = history.parse_match((FIX / "archive_match_3223.html").read_text("utf-8"))
         self.assertEqual((m["date"], m["venue"], m["neutral"], m["stage"]), ("2006-05-06", "Kynoch Park, Keith", True, "Final"))
 
+    def test_lineup_with_wrapped_headings(self):
+        m = history.parse_match((FIX / "archive_match_3223_wrapped.html").read_text("utf-8"))
+        self.assertEqual((m["starting"], m["subs"], m["manager"], m["report"]),
+                         ([{"no": "4", "name": "Marc Dickson"}], ["Dean Elrick"], "Charlie Duncan",
+                          "Played at Kynoch Park."))
+
     def test_seed_list(self):
         used = history.load_used(HERE.parent / "static" / "history_used.csv")
         self.assertEqual(len(used), 9)
