@@ -33,6 +33,11 @@ on:
         type: boolean
         required: false
         default: false
+      reroll:
+        description: 'With an issue number: pick a different history final'
+        type: boolean
+        required: false
+        default: false
       preview:
         description: 'Preview only: build the latest month and keep it as a download (no issue, release, Drive copy or state change)'
         type: boolean
@@ -74,20 +79,22 @@ jobs:
           INPUT_DATE: ${{ github.event.inputs.date }}
           INPUT_FORCE: ${{ github.event.inputs.force }}
           INPUT_PREVIEW: ${{ github.event.inputs.preview }}
+          INPUT_REROLL: ${{ github.event.inputs.reroll }}
         run: |
           ARGS=""
           if [ -n "$INPUT_ISSUE" ]; then ARGS="$ARGS --issue $INPUT_ISSUE"; fi
           if [ -n "$INPUT_DATE" ]; then ARGS="$ARGS --date $INPUT_DATE"; fi
           if [ "$INPUT_FORCE" = "true" ]; then ARGS="$ARGS --force"; fi
           if [ "$INPUT_PREVIEW" = "true" ]; then ARGS="$ARGS --force --dry-run"; fi
+          if [ "$INPUT_REROLL" = "true" ]; then ARGS="$ARGS --reroll"; fi
           python bulletin_pack/build.py $ARGS
 
       - name: Record the build
-        if: steps.build.outputs.built == 'true' && steps.build.outputs.rebuild != 'true' && github.event.inputs.preview != 'true'
+        if: steps.build.outputs.built == 'true' && github.event.inputs.preview != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/state.json
+          git add data/state.json static/history_used.csv
           if ! git diff --staged --quiet; then
             git commit -m "Record Bulletin ${{ steps.build.outputs.issue }} data pack"
             git pull --rebase origin "${GITHUB_REF_NAME}" || true

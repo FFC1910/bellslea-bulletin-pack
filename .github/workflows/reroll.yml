@@ -1,0 +1,34 @@
+name: History reroll
+
+# Comment "reroll" on a "Bulletin <n> data pack ready" issue to swap the history feature's
+# final for another one. The pack is rebuilt and the issue updated.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write
+  issues: write
+
+jobs:
+  reroll:
+    if: >-
+      contains(github.event.issue.labels.*.name, 'datapack') &&
+      github.event.comment.user.login == github.repository_owner &&
+      startsWith(github.event.issue.title, 'Bulletin ')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rebuild with a different final
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.comment.body }}
+          TITLE: ${{ github.event.issue.title }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          WORD=$(printf '%s' "$BODY" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [ "$WORD" != "reroll" ]; then echo "Not a reroll comment."; exit 0; fi
+          ISSUE=$(printf '%s' "$TITLE" | sed -n 's/^Bulletin \([0-9][0-9]*\) data pack ready$/\1/p')
+          if [ -z "$ISSUE" ]; then echo "Couldn't read the issue number from: $TITLE"; exit 1; fi
+          gh workflow run datapack.yml --repo "$GITHUB_REPOSITORY" -f issue="$ISSUE" -f reroll=true
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "Picking another final; the pack and checklist will update in a few minutes."

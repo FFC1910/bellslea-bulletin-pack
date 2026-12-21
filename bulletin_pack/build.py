@@ -23,8 +23,10 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import archive_http  # noqa: E402
 import external  # noqa: E402
 import factcheck  # noqa: E402
+import history  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
 import thebroch  # noqa: E402
@@ -36,6 +38,7 @@ STATE = ROOT / "data" / "state.json"
 REPORTS = ROOT / "reports"
 OVERRIDES = ROOT / "overrides"
 STATIC = ROOT / "static"
+HISTORY_USED = STATIC / "history_used.csv"
 OUTPUT = ROOT / "output"
 
 MAX_STARTERS, MAX_SUBS, MAX_GOALS, MAX_PHOTOS = 11, 9, 10, 4
@@ -216,6 +219,52 @@ def apply_overrides(pack: Path, issue: int) -> list[str]:
     return applied
 
 
+# ----- history feature ----------------------------------------------------------------
+def pick_history(plan: dict[str, Any], config: dict[str, Any], pack: Path,
+                 offline: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """The issue's history final: the one already chosen for it, or a new random pick."""
+    h = plan.setdefault("history", {"match_id": "", "rerolls": 0, "rejected": []})
+    used = history.load_used(HISTORY_USED)
+    try:
+        honours = offline["honours"] if "honours" in offline else archive_http.fetch(history.HONOURS_URL).decode(
+            "utf-8", "ignore")
+        candidates = history.parse_honours(honours)
+        pick = next((c for c in candidates if c["match_id"] == h["match_id"]), None)
+        if pick is None:
+            taken = {u["match_id"] for u in used if str(u.get("issue")) != str(plan["issue"])} | set(h["rejected"])
+            pick = history.choose(candidates, taken, date.fromisoformat(plan["built"]),
+                                  int(config.get("history_min_years", 10)), f"{plan['issue']}-{h['rerolls']}")
+        if pick is None:
+            return None, "Every cup final has been featured (or rejected); nothing left to pick."
+        url = history.MATCH_URL.format(pick["match_id"])
+        html = offline.get(url) or archive_http.fetch(url).decode("utf-8", "ignore")
+        feature = history.feature(pick, history.parse_match(html))
+    except Exception as exc:  # noqa: BLE001
+        return None, f"Couldn't pick the history final from the archive ({str(exc)[:150]})."
+    h["match_id"] = pick["match_id"]
+    feature["photo_img"] = ""
+    if feature["photo_url"] and not offline:
+        try:
+            (pack / "photos" / "history.jpg").write_bytes(archive_http.fetch(feature["photo_url"]))
+            feature["photo_img"] = win_path(config, "photos", "history.jpg")
+        except Exception:  # noqa: BLE001
+            pass
+    plan["history_used_row"] = {"match_id": pick["match_id"], "season": pick["season"],
+                                "competition": pick["competition"], "match_date": feature["match_date"],
+                                "opponent": feature["opponent"], "issue": str(plan["issue"])}
+    return feature, ""
+
+
+def record_history(plan: dict[str, Any]) -> None:
+    """Put this issue's pick in static/history_used.csv (replacing an earlier pick for it)."""
+    row = plan.get("history_used_row")
+    if not row:
+        return
+    used = [u for u in history.load_used(HISTORY_USED) if str(u.get("issue")) != str(plan["issue"])]
+    used.append(row)
+    history.save_used(HISTORY_USED, used)
+
+
 # ----- the pack -----------------------------------------------------------------------
 def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], extras: list[dict[str, Any]],
               config: dict[str, Any], notes: list[str], overrides: list[str]) -> str:
@@ -255,6 +304,18 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
         L.append(f"- Standfirst (overwrite if you like): {style.standfirst(m)}")
         L.append(f"- Club site: {m['url']}")
         L.append("")
+    f = plan.get("history_feature")
+    L += ["## History feature", ""]
+    if f:
+        d = date.fromisoformat(f["match_date"]) if f["match_date"] else None
+        L += [f"- [x] Picked: **{f['season']} {f['competition']}**, Fraserburgh {f['score']} {f['opponent']}"
+              f"{', ' + f['venue'] if f['venue'] else ''}{', ' + style.long_date(d) + ' ' + str(d.year) if d else ''}",
+              f"  - Archive: {f['archive_url']}",
+              f"- [ ] Report: [British Newspaper Archive search]({f['bna_search_url']}) "
+              "(match day to three days after; copy the report under your subscription)",
+              "- Not happy with it? Comment `reroll` on this issue and another final is picked.", ""]
+    else:
+        L += ["- [ ] No final picked; see the warnings.", ""]
     L += ["## Other pages", "",
           f"- [x] Fixtures workbook (`{plan['workbook']}`): First Team, stats, tables, Dev Teams, U21 and "
           "U18 fixtures and stats, and line-ups, for copying and pasting",
@@ -339,6 +400,10 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
             youth_stats[team] = []
             notes.append(f"Couldn't read {team} appearances and goals ({str(exc)[:150]}).")
 
+    feature, history_note = pick_history(plan, config, pack, offline)
+    if history_note:
+        notes.append(history_note)
+
     match_rows, extras = [], []
     for n, m in enumerate(matches, 1):
         d = date.fromisoformat(m["date"])
@@ -370,14 +435,18 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     season_short = f"{season[:4]}-{season[-1]}"  # 2026-2027 -> 2026-7, as the hand-kept file
     workbook.build_workbook(str(pack / f"{season_short}_Fixtures.ods"), rows, players, table,
                             youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}),
-                            youth_stats)
+                            youth_stats, feature)
+    history_fields = ["match_date", "opponent", "side", "competition", "score", "venue", "scorers", "season",
+                      "archive_url", "bna_search_url", "photo_img", "lineup_text", "subs_text", "manager",
+                      "archive_note"]
+    write_csv(pack / "history_match.csv", history_fields, [feature] if feature else [])
     if STATIC.exists():
         for f in STATIC.glob("*.csv"):
             shutil.copy2(f, pack / "static" / f.name)
     overrides = apply_overrides(pack, issue)
 
     plan = {**plan, "fixtures": min(len(fixtures), MAX_FIXTURES), "players": min(len(players), MAX_PLAYERS),
-            "table_title": title, "matches": len(matches), "workbook": f"{season_short}_Fixtures.ods"}
+            "table_title": title, "matches": len(matches), "history_feature": feature, "workbook": f"{season_short}_Fixtures.ods"}
     if len(fixtures) > MAX_FIXTURES:
         notes.append(f"{len(fixtures)} fixtures this season; only the first {MAX_FIXTURES} fit the record page.")
     if len(players) > MAX_PLAYERS:
@@ -392,7 +461,7 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     (pack / "ISSUE.txt").write_text(f"{issue}\n", "utf-8")
 
     zip_path = shutil.make_archive(str(out_root / name), "zip", root_dir=out_root, base_dir=name)
-    return {**plan, "pack": str(pack), "zip": zip_path, "checklist": text, "notes": notes,
+    return {**plan, "pack": str(pack), "zip": zip_path, "history_feature": feature, "checklist": text, "notes": notes,
             "missing_reports": [m["date"] for m, x in zip(matches, extras) if not x["report_words"]]}
 
 
@@ -409,7 +478,7 @@ def plan_for(rows: list[dict[str, Any]], state: dict[str, Any], today: date, *, 
         prev = next((i for i in issues if i["issue"] == issue), None)
         if prev is None:
             raise SystemExit(f"Issue {issue} hasn't been built yet; nothing to rebuild.")
-        return {**prev, "rebuild": True}
+        return {**json.loads(json.dumps(prev)), "rebuild": True}
     due = schedule.due_month(rows, today)
     if due is None and force:
         # the most recent month whose build day has passed
@@ -462,6 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true", help="build the latest month now, even if not build day")
     ap.add_argument("--issue", type=int, help="rebuild an issue that was already built")
     ap.add_argument("--dry-run", action="store_true", help="don't record the build in data/state.json")
+    ap.add_argument("--reroll", action="store_true", help="with --issue: pick a different history final")
     args = ap.parse_args(argv)
 
     config = load_json(CONFIG, {})
@@ -480,15 +550,24 @@ def main(argv: list[str] | None = None) -> int:
     if plan.get("rebuild"):
         plan["built"] = today.isoformat()
         rows = season_rows(date.fromisoformat(plan["through"]))
+        if args.reroll:
+            h = plan.setdefault("history", {"match_id": "", "rerolls": 0, "rejected": []})
+            if h.get("match_id"):
+                h["rejected"].append(h["match_id"])
+            h["match_id"] = ""
+            h["rerolls"] = h.get("rerolls", 0) + 1
 
     result = build(plan, rows, config, OUTPUT)
     print(result["checklist"])
 
-    if not plan.get("rebuild") and not args.dry_run:
+    if not args.dry_run:
         keep = {k: plan[k] for k in ("issue", "month_label", "after", "through", "build_day", "publish", "built")}
-        state.setdefault("issues", []).append(keep)
+        keep["history"] = plan.get("history", {})
+        issues = [i for i in state.setdefault("issues", []) if i["issue"] != plan["issue"]]
+        state["issues"] = sorted(issues + [keep], key=lambda i: i["issue"])
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, indent=2) + "\n", "utf-8")
+        record_history(plan)
 
     set_output(built="true", issue=str(plan["issue"]), month_label=plan["month_label"],
                zip=result["zip"], checklist_path=str(Path(result["pack"]) / "CHECKLIST.md"),

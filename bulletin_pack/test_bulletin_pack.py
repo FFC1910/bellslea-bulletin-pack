@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup  # noqa: E402
 import build  # noqa: E402
 import external  # noqa: E402
 import factcheck  # noqa: E402
+import history  # noqa: E402
 import report_issue  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
@@ -153,6 +154,40 @@ class ReportIssue(unittest.TestCase):
         self.assertTrue(text.startswith("On Saturday"))
 
 
+class History(unittest.TestCase):
+    def setUp(self):
+        self.cands = history.parse_honours((FIX / "archive_honours.html").read_text("utf-8"))
+
+    def test_candidates_are_cup_wins_only(self):
+        ids = [c["match_id"] for c in self.cands]
+        self.assertEqual(ids, ["1321", "3223", "10", "4072", "2648", "2988"])  # no league titles, no runners-up
+
+    def test_choose_skips_used_and_recent(self):
+        used = {"10", "2648", "2988"}
+        picks = {history.choose(self.cands, used, date(2026, 12, 21), 10, str(i))["match_id"] for i in range(30)}
+        self.assertEqual(picks, {"1321", "3223"})
+        self.assertEqual(history.choose(self.cands, used, date(2026, 12, 21), 10, "36-0"),
+                         history.choose(self.cands, used, date(2026, 12, 21), 10, "36-0"))
+        self.assertIsNone(history.choose(self.cands, used | {"1321", "3223"}, date(2026, 12, 21), 10, "x"))
+
+    def test_match_page(self):
+        m = history.parse_match((FIX / "archive_match_2648.html").read_text("utf-8"))
+        self.assertEqual((m["date"], m["venue"], m["neutral"], m["penalties"], m["stage"]),
+                         ("1991-11-27", "Christie Park, Huntly", True, "4-3", "Final"))
+        self.assertEqual(m["scorers"], ["Andy Lavelle", "Davie Robertson"])
+        self.assertEqual(m["starting"][0], {"no": "1", "name": "Billy Gordon"})
+        self.assertEqual(m["subs"], ["Stephen Sutherland", "Scott Murray"])
+
+    def test_seed_list(self):
+        used = history.load_used(HERE.parent / "static" / "history_used.csv")
+        self.assertEqual(len(used), 9)
+
+    def test_bna_link(self):
+        self.assertEqual(history.bna_url("1999-11-24", "Keith"),
+                         "https://www.britishnewspaperarchive.co.uk/search/results/1999-11-24/1999-11-27"
+                         "?basicsearch=fraserburgh%20keith&exactsearch=false&retrievecountrycounts=false")
+
+
 class External(unittest.TestCase):
     def test_highlights_match(self):
         vids = [{"title": "HIGHLIGHTS | Fraserburgh 2-1 Formartine Utd", "url": "u1", "published": "2026-11-28", "thumb": ""},
@@ -181,11 +216,14 @@ class Pack(unittest.TestCase):
             "players": thebroch.merge_season_stats([["Barbour", "Scott", "24", "6", "30"]],
                                                    [["Barbour", "Scott", "14"], ["Sopel", "Aidan", "1"]]),
             "u21": [], "u18": [], "Under 21s": [], "Under 18s": [],
+            "honours": (FIX / "archive_honours.html").read_text("utf-8"),
+            history.MATCH_URL.format("2648"): (FIX / "archive_match_2648.html").read_text("utf-8"),
             "table": [{"pos": 1, "club": "Fraserburgh FC", "p": 1, "w": 1, "d": 0, "l": 0, "gf": 2, "ga": 0,
                        "gd": 2, "pts": 3}],
         }
         plan = {"issue": 99, "month_label": "DECEMBER 2026", "after": "2026-11-20", "through": "2026-11-27",
-                "built": "2026-11-30", "build_day": "2026-11-30", "publish": "2026-12-03"}
+                "built": "2026-11-30", "build_day": "2026-11-30", "publish": "2026-12-03",
+                "history": {"match_id": "2648", "rerolls": 0, "rejected": []}}
         with tempfile.TemporaryDirectory() as tmp:
             res = build.build(plan, rows, CONFIG, Path(tmp), offline=offline)
             pack = Path(res["pack"])
@@ -203,6 +241,11 @@ class Pack(unittest.TestCase):
             self.assertIn("Report missing", res["checklist"])
             self.assertTrue(Path(res["zip"]).exists())
             self.assertTrue((pack / "2026-7_Fixtures.ods").exists())
+            with (pack / "history_match.csv").open(encoding="utf-8") as fh:
+                hist = next(csv.DictReader(fh))
+            self.assertEqual((hist["competition"], hist["score"], hist["side"]),
+                             ("Aberdeenshire Shield final", "2-2 (4-3 on penalties)", "N"))
+            self.assertIn("reroll", res["checklist"])
 
     def test_workbook_competitions(self):
         import workbook

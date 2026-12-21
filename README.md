@@ -28,6 +28,7 @@ On build day you get:
 | `record.csv` | For the Record: the season's fixtures and results (up to 60), league table (18), appearances and goals (up to 45) |
 | `league_table.csv` | round-up table, titled "LEAGUE TABLE: BEGINNING OF &lt;MONTH&gt;" |
 | `2026-7_Fixtures.ods` | the fixtures workbook you used to keep by hand, filled in: First Team (day, date, opponent, H/A/N, competition, score), First Team stats, Tables (Highland League, U21, U18), Dev Teams, U21 and U18 (fixtures and results in the First Team columns), U21 stats and U18 stats, and Line-ups, ready to copy and paste |
+| `history_match.csv` | the history feature's final (see below) |
 | `issue.csv` | issue number and month label (cover lines come later) |
 | `text/match_<n>_report.txt` | your checked report for each game |
 | `photos/` | empty: you save `match_<n>_1.jpg` … `_4.jpg` here by hand |
@@ -49,6 +50,29 @@ Short competition names in the workbook (R1, QF, SF, Final) come from the club s
 the site's wording differs from yours, add it to `workbook_competitions` in `config.json`
 (for example `"Aberdeenshire Cup (2nd)": "Aberdeenshire Cup QF"`). The U21 and U18 tables
 are the ones Brochfax reads from your COMET Live screenshots.
+
+## History feature
+
+Each pack picks a random cup final Fraserburgh won, from the deciding matches linked on the
+archive's [Club Honours page](https://thebrocharchive.co.uk/honours.php) (cups, shields and
+trophies; not league titles). It skips:
+
+- finals already featured, listed in `static/history_used.csv` (seeded with the nine from
+  issues 7 to 35; each new pick is added when the pack is built)
+- finals from the last 10 seasons (`history_min_years` in `config.json`)
+
+The pick goes in `history_match.csv` and on the workbook's **History** sheet: season,
+competition, date, result (with penalties), venue, scorers, line-up, subs, manager, the
+archive's note, the archive link and a British Newspaper Archive search covering match day to
+three days after. If the archive has a match photo it's saved as `photos/history.jpg`.
+Copying the newspaper report stays manual, under your own subscription.
+
+**Not happy with the pick?** Comment `reroll` on the pack's issue. Another final is picked
+(never the rejected one again) and the pack is rebuilt. Rebuilding for any other reason keeps
+the same pick.
+
+Issues 1 to 6 and 18 aren't on FlipHTML5, so finals used there aren't in the list: reroll
+any pick that looks familiar, or add it to `static/history_used.csv`.
 
 ## Match reports
 

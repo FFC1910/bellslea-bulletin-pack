@@ -7,6 +7,7 @@ Sheets:
   Dev Teams         Under 21 and Under 18 games under month headings
   U21, U18          that team's fixtures and results in the First Team columns
   U21 stats, U18 stats  as First Team stats
+  History           the history feature's final, if one was picked
   Line-ups          each game in the pack: "1 Rodrigo Vitols" lines, subs, and "15’ Logan Watt" goals
 """
 from __future__ import annotations
@@ -134,7 +135,8 @@ def table_block(title: str, rows: list[dict[str, Any]], first_header: str = "") 
 def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str, Any]],
                    hfl: list[dict[str, Any]], u21: list[dict[str, Any]], u18: list[dict[str, Any]],
                    matches: list[dict[str, Any]], names: dict[str, str],
-                   youth_stats: dict[str, list[dict[str, Any]]] | None = None) -> None:
+                   youth_stats: dict[str, list[dict[str, Any]]] | None = None,
+                   history_feature: dict[str, Any] | None = None) -> None:
     book = Book()
 
     def fixtures(team: str) -> list[list[Any]]:
@@ -203,4 +205,18 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
             lu += [[f"{g['minute']}’ {g['name']}" if g["minute"] else g["name"]] for g in m["goals"]]
         lu.append([])
     book.sheet("Line-ups", lu, [9.0], bold_rows=heads)
+
+    if history_feature:
+        f = history_feature
+        d = date.fromisoformat(f["match_date"]) if f["match_date"] else None
+        hist: list[list[Any]] = [
+            ["Season", f["season"]], ["Competition", f["competition"]],
+            ["Date", f"{style.long_date(d)} {d.year}" if d else ""],
+            ["Result", f"Fraserburgh {f['score']} {f['opponent']}"], ["Venue", f["venue"]],
+            ["Scorers", f["scorers"]], ["Line-up", f["lineup_text"].replace("; ", ", ")],
+            ["Subs used", f["subs_text"].replace("; ", ", ")], ["Manager", f["manager"]],
+            ["Archive note", f["archive_note"]], ["Archive page", f["archive_url"]],
+            ["Newspaper search", f["bna_search_url"]],
+        ]
+        book.sheet("History", hist, [3.4, 16.0], bold_rows=set())
     book.save(path)
