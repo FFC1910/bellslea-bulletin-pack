@@ -17,7 +17,7 @@ from typing import Any
 
 from odf.number import DateStyle, Day, Month, Text as NText, Year
 from odf.opendocument import OpenDocumentSpreadsheet
-from odf.style import Style, TableCellProperties, TableColumnProperties, TextProperties
+from odf.style import FontFace, Style, TableCellProperties, TableColumnProperties, TextProperties
 from odf.table import Table, TableCell, TableColumn, TableRow
 from odf.text import P
 
@@ -56,9 +56,18 @@ def score_text(row: dict[str, Any], unplayed: str) -> str:
     return f"{row['ffc']}-{row['opp']}" + (f" {extra}" if extra else "")
 
 
+FONT = "Stem"  # the magazine's font
+
+
 class Book:
-    def __init__(self) -> None:
+    def __init__(self, font: str = FONT) -> None:
         self.doc = OpenDocumentSpreadsheet()
+        self.doc.fontfacedecls.addElement(FontFace(name=font, fontfamily=font, fontfamilygeneric="swiss",
+                                                   fontpitch="variable"))
+        # every cell uses the Default cell style, so setting its font sets the whole workbook's
+        default = Style(name="Default", family="table-cell")
+        default.addElement(TextProperties(fontname=font, fontnameasian=font, fontnamecomplex=font))
+        self.doc.styles.addElement(default)
         ds = DateStyle(name="ddmmyy")
         ds.addElement(Day(style="long"))
         ds.addElement(NText(text="/"))
@@ -66,9 +75,10 @@ class Book:
         ds.addElement(NText(text="/"))
         ds.addElement(Year())
         self.doc.automaticstyles.addElement(ds)
-        self.date_style = Style(name="datecell", family="table-cell", datastylename="ddmmyy")
+        self.date_style = Style(name="datecell", family="table-cell", datastylename="ddmmyy",
+                                parentstylename="Default")
         self.doc.automaticstyles.addElement(self.date_style)
-        self.bold = Style(name="bold", family="table-cell")
+        self.bold = Style(name="bold", family="table-cell", parentstylename="Default")
         self.bold.addElement(TextProperties(fontweight="bold"))
         self.bold.addElement(TableCellProperties())
         self.doc.automaticstyles.addElement(self.bold)
