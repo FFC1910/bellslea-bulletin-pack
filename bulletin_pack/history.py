@@ -101,16 +101,31 @@ def parse_match(html: str) -> dict[str, Any]:
         for a in header.find_all("a", href=True):
             if "player.php" in a["href"] and not a.find_parent("h1"):
                 out["scorers"].append(clean(a.get_text()))
-        for el in header.find_all(True):
-            if el.find(True):
+        # The date-and-venue strip ("6 May 2006 | Kynoch Park, Keith · Neutral venue"). The date can
+        # carry hidden extra text ("Saturday, 6 May 2006"), so the venue is the first piece of
+        # text in the strip with no year in it.
+        meta = header.find(class_=re.compile(r"match-meta"))
+        if meta is None:
+            date_el = next((el for el in header.find_all(True)
+                            if re.search(r"\b\d{1,2} \w{3,9} \d{4}\b", clean(el.get_text()))
+                            and not el.find("a") and el.name != "h1"
+                            and len(clean(el.get_text())) < 40), None)
+            meta = date_el.parent if date_el is not None else None
+            while meta is not None and meta is not header and len(list(meta.stripped_strings)) < 2:
+                meta = meta.parent
+        parts = [clean(c.get_text(" ")) if isinstance(c, Tag) else clean(str(c))
+                 for c in (meta.children if meta is not None else [])]
+        for text in parts:
+            if not text or re.search(r"\b\d{4}\b", text) or not re.search(r"[A-Za-z]", text):
                 continue
-            if re.fullmatch(r"\d{1,2} \w{3} \d{4}", clean(el.get_text())):
-                nxt = el.find_next_sibling()
-                if nxt is not None:
-                    venue = clean(nxt.get_text())
-                    out["neutral"] = "neutral" in venue.lower()
-                    out["venue"] = clean(re.split(r"\s*·\s*", venue)[0]).rstrip(".")
-                break
+            if text.lower().strip("· ") in ("neutral venue", "home", "away"):
+                out["neutral"] = out["neutral"] or "neutral" in text.lower()
+                continue
+            out["neutral"] = out["neutral"] or "neutral" in text.lower()
+            out["venue"] = clean(re.split(r"\s*·\s*", text)[0]).rstrip(".")
+            break
+        if meta is not None and "neutral venue" in clean(meta.get_text(" ")).lower():
+            out["neutral"] = True
 
     ffc = None
     for h in soup.find_all("h2"):

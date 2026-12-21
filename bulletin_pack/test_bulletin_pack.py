@@ -179,6 +179,10 @@ class History(unittest.TestCase):
         self.assertEqual(m["starting"][0], {"no": "1", "name": "Billy Gordon"})
         self.assertEqual(m["subs"], ["Stephen Sutherland", "Scott Murray"])
 
+    def test_venue_with_hidden_weekday(self):
+        m = history.parse_match((FIX / "archive_match_3223.html").read_text("utf-8"))
+        self.assertEqual((m["date"], m["venue"], m["neutral"], m["stage"]), ("2006-05-06", "Kynoch Park, Keith", True, "Final"))
+
     def test_seed_list(self):
         used = history.load_used(HERE.parent / "static" / "history_used.csv")
         self.assertEqual(len(used), 9)
