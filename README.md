@@ -164,21 +164,23 @@ release, copies nothing to Drive and doesn't record the build.
 Other manual runs: **date** runs it as if it were that day; **force** builds the latest
 month now.
 
-## Google Drive delivery (optional, untested)
+## Google Drive delivery (set up 21 December 2026)
 
-Set a repository secret `RCLONE_CONFIG` with the contents of your `rclone.conf` after
-running `rclone config` on your PC and signing in with your Google account (remote name
-`gdrive`). The Action then:
+Each pack is also copied into `datapack` in `My Drive/2026-27 Broch/Bellslea Bulletin 2026-27`,
+beside `Magazine_MASTER.afpub`:
 
-- moves last issue's `datapack` to `datapack-archive/bulletin-<n>/` when the issue changes
-- copies the new pack into `datapack` (copy, not sync, so photos you've saved stay)
+- when the issue number changes, last issue's `datapack` is moved to
+  `datapack-archive/bulletin-<n>/` first
+- the copy never deletes anything, so photos you've saved into `datapack/photos` stay
 
-To use a different folder, set a repository variable `DRIVE_DATAPACK_DIR`
-(default `gdrive:2026-27 Broch/Bellslea Bulletin 2026-27`).
+It uses rclone with your own Google Cloud client (project `bulletin-pack`, published, Drive
+scope), and the `RCLONE_CONFIG` secret holds the rclone settings. To check the connection, run
+the workflow by hand with **check_drive** ticked: it lists the Bulletin folder and copies nothing.
+For another folder (a new season), set a repository variable `DRIVE_DATAPACK_DIR`, for example
+`gdrive:2027-28 Broch/Bellslea Bulletin 2027-28`, and change `pack_dir_windows` in `config.json`.
 
-Note on narrower access: with the `drive.file` scope rclone can only see folders it created
-itself, so it couldn't find your existing `2026-27 Broch` folder. Use the normal `drive`
-scope, or test `drive.file` with a folder rclone creates first.
+If Google ever stops the sign-in (for example you change your Google password), run
+`rclone config reconnect gdrive:` on your PC and paste the new `rclone.conf` into the secret.
 
 ## Skipping a month
 
