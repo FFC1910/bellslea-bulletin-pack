@@ -42,6 +42,11 @@ on:
         type: boolean
         required: false
         default: false
+      check_drive:
+        description: 'Only check the Google Drive connection: list the Bulletin folder (copies nothing)'
+        type: boolean
+        required: false
+        default: false
       preview:
         description: 'Preview only: build the latest month and keep it as a download (no issue, release, Drive copy or state change)'
         type: boolean
@@ -70,13 +75,33 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
+      - name: Check Google Drive (lists the Bulletin folder, changes nothing)
+        if: github.event.inputs.check_drive == 'true'
+        env:
+          RCLONE_CONFIG_TEXT: ${{ secrets.RCLONE_CONFIG }}
+          DRIVE_DIR: ${{ vars.DRIVE_DATAPACK_DIR || 'gdrive:2026-27 Broch/Bellslea Bulletin 2026-27' }}
+        run: |
+          if [ -z "$RCLONE_CONFIG_TEXT" ]; then echo "::error::The RCLONE_CONFIG secret isn't set."; exit 1; fi
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONFIG_TEXT" > ~/.config/rclone/rclone.conf
+          echo "Folders in $DRIVE_DIR:"
+          rclone lsd "$DRIVE_DIR"
+          echo "Files in $DRIVE_DIR (top level):"
+          rclone lsf --max-depth 1 --files-only "$DRIVE_DIR" | head -20
+          echo "::notice::Google Drive connection works."
+          exit 0
+
       - name: Install
+        if: github.event.inputs.check_drive != 'true'
         run: pip install -r requirements.txt
 
       - name: Tests
+        if: github.event.inputs.check_drive != 'true'
         run: python -m unittest discover -s bulletin_pack -p 'test_*.py' -v
 
       - name: Build
+        if: github.event.inputs.check_drive != 'true'
         id: build
         env:
           INPUT_ISSUE: ${{ github.event.inputs.issue }}
@@ -159,13 +184,14 @@ jobs:
       - name: Copy to Google Drive (optional)
         if: steps.build.outputs.built == 'true' && env.HAS_RCLONE == 'true' && github.event.inputs.preview != 'true'
         env:
-          RCLONE_CONFIG: ${{ secrets.RCLONE_CONFIG }}
+          RCLONE_CONFIG_TEXT: ${{ secrets.RCLONE_CONFIG }}
           ISSUE: ${{ steps.build.outputs.issue }}
           DRIVE_DIR: ${{ vars.DRIVE_DATAPACK_DIR || 'gdrive:2026-27 Broch/Bellslea Bulletin 2026-27' }}
         run: |
-          curl -fsSL https://rclone.org/install.sh | sudo bash
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
           mkdir -p ~/.config/rclone
-          printf '%s\n' "$RCLONE_CONFIG" > ~/.config/rclone/rclone.conf
+          # (not named RCLONE_CONFIG: rclone reads that variable as the config file's path)
+          printf '%s\n' "$RCLONE_CONFIG_TEXT" > ~/.config/rclone/rclone.conf
           OLD=$(rclone cat "$DRIVE_DIR/datapack/ISSUE.txt" 2>/dev/null | tr -d '[:space:]' || true)
           if [ -n "$OLD" ] && [ "$OLD" != "$ISSUE" ]; then
             echo "Moving issue $OLD's pack to datapack-archive/bulletin-$OLD"
@@ -173,6 +199,7 @@ jobs:
           fi
           # copy, never sync: photos saved by hand into datapack/photos are left alone
           rclone copy "output/bulletin-$ISSUE-datapack" "$DRIVE_DIR/datapack"
+          echo "::notice::Copied the pack to $DRIVE_DIR/datapack"
 
       - name: Keep the pack as a workflow artifact
         if: steps.build.outputs.built == 'true'
