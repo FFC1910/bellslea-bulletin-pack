@@ -17,6 +17,7 @@ import build  # noqa: E402
 import external  # noqa: E402
 import factcheck  # noqa: E402
 import history  # noqa: E402
+import icon  # noqa: E402
 import report_issue  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
@@ -188,6 +189,32 @@ class History(unittest.TestCase):
                          "?basicsearch=fraserburgh%20keith&exactsearch=false&retrievecountrycounts=false")
 
 
+class Icon(unittest.TestCase):
+    def setUp(self):
+        self.p = icon.parse_player((FIX / "archive_player_682.html").read_text("utf-8"))
+
+    def test_profile(self):
+        p = self.p
+        self.assertEqual((p["name"], p["apps"], p["starts_subs"], p["goals"]), ("Kieran Simpson", 227, "208 (19)", 26))
+        self.assertEqual((p["born"], p["signed"], p["left"]), ("23 Dec 2000", "22 Aug 2015", ""))
+        self.assertTrue(p["photo_licensed"])
+
+    def test_honours_use_the_finals_season(self):
+        groups, _ = icon.honours_and_milestones(self.p, {"3781": "2019-2020", "3872": "2022-2023"}, {})
+        self.assertEqual(groups[0], {"competition": "Aberdeenshire Cup",
+                                     "seasons": ["2019-2020", "2022-2023", "2026-2027"]})
+        self.assertIn({"competition": "Highland League", "seasons": ["2021-2022"]}, groups)
+
+    def test_milestones(self):
+        _, ms = icon.honours_and_milestones(self.p, {}, {"3872": ["Kieran Simpson"]})
+        self.assertEqual(ms[0], ("2018", "Debut vs Fort William"))
+        self.assertIn(("2022", "100th appearance vs Banks O Dee"), ms)
+        self.assertIn(("2022", "Aberdeenshire Cup winner, scored in the final vs Formartine United"), ms)
+        self.assertIn(("2021-22", "Highland League winner"), ms)
+        rec = icon.icon_record("682", self.p, *icon.honours_and_milestones(self.p, {}, {}), "")
+        self.assertTrue(rec["milestones_text"].startswith("2018 | Debut vs Fort William | 2018 | First goal"))
+
+
 class External(unittest.TestCase):
     def test_highlights_match(self):
         vids = [{"title": "Fraserburgh v Formartine United | Aberdeenshire Cup Final 2026/27", "url": "u1",
@@ -239,12 +266,13 @@ class Pack(unittest.TestCase):
             "u21": [], "u18": [], "Under 21s": [], "Under 18s": [],
             "honours": (FIX / "archive_honours.html").read_text("utf-8"),
             history.MATCH_URL.format("2648"): (FIX / "archive_match_2648.html").read_text("utf-8"),
+            icon.PLAYER_URL.format("682"): (FIX / "archive_player_682.html").read_text("utf-8"),
             "table": [{"pos": 1, "club": "Fraserburgh FC", "p": 1, "w": 1, "d": 0, "l": 0, "gf": 2, "ga": 0,
                        "gd": 2, "pts": 3}],
         }
         plan = {"issue": 99, "month_label": "DECEMBER 2026", "after": "2026-11-20", "through": "2026-11-27",
                 "built": "2026-11-30", "build_day": "2026-11-30", "publish": "2026-12-03",
-                "history": {"match_id": "2648", "rerolls": 0, "rejected": []}}
+                "history": {"match_id": "2648", "rerolls": 0, "rejected": []}, "icon": "682"}
         with tempfile.TemporaryDirectory() as tmp:
             res = build.build(plan, rows, CONFIG, Path(tmp), offline=offline)
             pack = Path(res["pack"])
@@ -267,6 +295,10 @@ class Pack(unittest.TestCase):
             self.assertEqual((hist["competition"], hist["score"], hist["side"]),
                              ("Aberdeenshire Shield final", "2-2 (4-3 on penalties)", "N"))
             self.assertIn("reroll", res["checklist"])
+            with (pack / "icon.csv").open(encoding="utf-8") as fh:
+                ic = next(csv.DictReader(fh))
+            self.assertEqual((ic["player_name"], ic["apps"], ic["goals"]), ("KIERAN SIMPSON", "227", "26"))
+            self.assertIn("Kieran Simpson", res["checklist"])
 
     def test_workbook_competitions(self):
         import workbook

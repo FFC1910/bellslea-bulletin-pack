@@ -8,6 +8,7 @@ Sheets:
   U21, U18          that team's fixtures and results in the First Team columns
   U21 stats, U18 stats  as First Team stats
   History           the history feature's final, if one was picked
+  Icon              the Broch Icons panel, if a player was chosen
   Line-ups          each game in the pack: "1 Rodrigo Vitols" lines, subs, and "15’ Logan Watt" goals
 """
 from __future__ import annotations
@@ -136,7 +137,8 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
                    hfl: list[dict[str, Any]], u21: list[dict[str, Any]], u18: list[dict[str, Any]],
                    matches: list[dict[str, Any]], names: dict[str, str],
                    youth_stats: dict[str, list[dict[str, Any]]] | None = None,
-                   history_feature: dict[str, Any] | None = None) -> None:
+                   history_feature: dict[str, Any] | None = None,
+                   icon_detail: dict[str, Any] | None = None) -> None:
     book = Book()
 
     def fixtures(team: str) -> list[list[Any]]:
@@ -219,4 +221,19 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
             ["Newspaper search", f["bna_search_url"]],
         ]
         book.sheet("History", hist, [3.4, 16.0], bold_rows=set())
+
+    if icon_detail:
+        import icon as icon_mod
+        p = icon_detail["player"]
+        rows_: list[list[Any]] = [[p["name"].upper()], ["Apps", p["apps"]], ["Goals", p["goals"]],
+                                  ["Born", p["born"]], ["Signed", p["signed"]], ["Left", p["left"]], [],
+                                  ["Honours"]]
+        heads = {0, 7}
+        for g in icon_detail["groups"]:
+            rows_.append([g["competition"], ", ".join(icon_mod.season_short(x) for x in g["seasons"])])
+        rows_ += [[]]
+        heads.add(len(rows_))
+        rows_.append(["Milestones"])
+        rows_ += [[y, t] for y, t in icon_detail["milestones"]]
+        book.sheet("Icon", rows_, [4.4, 14.0], bold_rows=heads)
     book.save(path)

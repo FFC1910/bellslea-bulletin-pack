@@ -27,6 +27,7 @@ import archive_http  # noqa: E402
 import external  # noqa: E402
 import factcheck  # noqa: E402
 import history  # noqa: E402
+import icon  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
 import thebroch  # noqa: E402
@@ -220,6 +221,18 @@ def apply_overrides(pack: Path, issue: int) -> list[str]:
     return applied
 
 
+# ----- archive pages (thebrocharchive.co.uk) -------------------------------------------
+_ARCHIVE_CACHE: dict[str, bytes] = {}
+
+
+def archive_page(url: str, offline: dict[str, Any]) -> str:
+    if url in offline:
+        return offline[url]
+    if url not in _ARCHIVE_CACHE:
+        _ARCHIVE_CACHE[url] = archive_http.fetch(url)
+    return _ARCHIVE_CACHE[url].decode("utf-8", "ignore")
+
+
 # ----- history feature ----------------------------------------------------------------
 def pick_history(plan: dict[str, Any], config: dict[str, Any], pack: Path,
                  offline: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
@@ -227,8 +240,7 @@ def pick_history(plan: dict[str, Any], config: dict[str, Any], pack: Path,
     h = plan.setdefault("history", {"match_id": "", "rerolls": 0, "rejected": []})
     used = history.load_used(HISTORY_USED)
     try:
-        honours = offline["honours"] if "honours" in offline else archive_http.fetch(history.HONOURS_URL).decode(
-            "utf-8", "ignore")
+        honours = offline["honours"] if "honours" in offline else archive_page(history.HONOURS_URL, offline)
         candidates = history.parse_honours(honours)
         pick = next((c for c in candidates if c["match_id"] == h["match_id"]), None)
         if pick is None:
@@ -238,8 +250,7 @@ def pick_history(plan: dict[str, Any], config: dict[str, Any], pack: Path,
         if pick is None:
             return None, "Every cup final has been featured (or rejected); nothing left to pick."
         url = history.MATCH_URL.format(pick["match_id"])
-        html = offline.get(url) or archive_http.fetch(url).decode("utf-8", "ignore")
-        feature = history.feature(pick, history.parse_match(html))
+        feature = history.feature(pick, history.parse_match(archive_page(url, offline)))
     except Exception as exc:  # noqa: BLE001
         return None, f"Couldn't pick the history final from the archive ({str(exc)[:150]})."
     h["match_id"] = pick["match_id"]
@@ -254,6 +265,40 @@ def pick_history(plan: dict[str, Any], config: dict[str, Any], pack: Path,
                                 "competition": pick["competition"], "match_date": feature["match_date"],
                                 "opponent": feature["opponent"], "issue": str(plan["issue"])}
     return feature, ""
+
+
+def build_icon(plan: dict[str, Any], config: dict[str, Any], pack: Path,
+               offline: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str]:
+    """The Broch Icons panel for the player chosen for this issue (plan['icon'])."""
+    pid = str(plan.get("icon") or "").strip()
+    if not pid:
+        return None, None, ""
+    try:
+        player = icon.parse_player(archive_page(icon.PLAYER_URL.format(pid), offline))
+        if not player["name"]:
+            return None, None, f"Archive player {pid} has no profile; check the number."
+        honours = history.parse_honours(offline["honours"] if "honours" in offline
+                                        else archive_page(history.HONOURS_URL, offline))
+        seasons = {h["match_id"]: h["season"] for h in honours}
+        scorers: dict[str, list[str]] = {}
+        for mid in icon.final_ids(player):
+            try:
+                scorers[mid] = icon.scorers_of(archive_page(history.MATCH_URL.format(mid), offline))
+            except Exception:  # noqa: BLE001
+                scorers[mid] = []
+        groups, milestones = icon.honours_and_milestones(player, seasons, scorers)
+    except Exception as exc:  # noqa: BLE001
+        return None, None, f"Couldn't read archive player {pid} ({str(exc)[:150]})."
+    photo_img = ""
+    if not offline:
+        try:
+            (pack / "photos" / "icon.jpg").write_bytes(archive_http.fetch(f"{history.ARCHIVE}images/players/{pid}.jpg"))
+            photo_img = win_path(config, "photos", "icon.jpg")
+        except Exception:  # noqa: BLE001
+            pass
+    record = icon.icon_record(pid, player, groups, milestones, photo_img)
+    detail = {"player": player, "groups": groups, "milestones": milestones, "url": icon.PLAYER_URL.format(pid)}
+    return record, detail, ""
 
 
 def record_history(plan: dict[str, Any]) -> None:
@@ -318,6 +363,19 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
               "- Not happy with it? Comment `reroll` on this issue and another final is picked.", ""]
     else:
         L += ["- [ ] No final picked; see the warnings.", ""]
+    ic = plan.get("icon_detail")
+    L += ["## Broch Icons", ""]
+    if ic:
+        p = ic["player"]
+        L += [f"- [x] **{p['name']}**: {p['apps']} apps ({p['starts_subs']}), {p['goals']} goals, "
+              f"{len(ic['groups'])} honours, {len(ic['milestones'])} milestones. Archive: {ic['url']}",
+              "- [ ] Add by hand: testimonials and notable goals (not on the archive profile)"]
+        if p["photo_licensed"]:
+            L.append("- [ ] The archive marks his photo as licensed: check it may be reused in print")
+        L += ["- To change player, comment `icon <archive number or player link>` on this issue.", ""]
+    else:
+        L += ["- [ ] No player chosen. Comment `icon <archive number or player link>` on this issue "
+              "(for example `icon 729` for Marc Dickson) and the panel is filled in.", ""]
     L += ["## Other pages", "",
           f"- [x] Fixtures workbook (`{plan['workbook']}`): First Team, stats, tables, Dev Teams, U21 and "
           "U18 fixtures and stats, and line-ups, for copying and pasting",
@@ -403,6 +461,9 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     feature, history_note = pick_history(plan, config, pack, offline)
     if history_note:
         notes.append(history_note)
+    icon_row, icon_detail, icon_note = build_icon(plan, config, pack, offline)
+    if icon_note:
+        notes.append(icon_note)
 
     match_rows, extras = [], []
     taken_videos: set[str] = set()
@@ -439,18 +500,20 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     season_short = f"{season[:4]}-{season[-1]}"  # 2026-2027 -> 2026-7, as the hand-kept file
     workbook.build_workbook(str(pack / f"{season_short}_Fixtures.ods"), rows, players, table,
                             youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}),
-                            youth_stats, feature)
+                            youth_stats, feature, icon_detail)
     history_fields = ["match_date", "opponent", "side", "competition", "score", "venue", "scorers", "season",
                       "archive_url", "bna_search_url", "photo_img", "lineup_text", "subs_text", "manager",
                       "archive_note"]
     write_csv(pack / "history_match.csv", history_fields, [feature] if feature else [])
+    write_csv(pack / "icon.csv", ["player_id", "player_name", "photo_img", "apps", "goals", "born", "signed", "left",
+                                  "honours_text", "milestones_text"], [icon_row] if icon_row else [])
     if STATIC.exists():
         for f in STATIC.glob("*.csv"):
             shutil.copy2(f, pack / "static" / f.name)
     overrides = apply_overrides(pack, issue)
 
     plan = {**plan, "fixtures": min(len(fixtures), MAX_FIXTURES), "players": min(len(players), MAX_PLAYERS),
-            "table_title": title, "matches": len(matches), "history_feature": feature, "workbook": f"{season_short}_Fixtures.ods"}
+            "table_title": title, "matches": len(matches), "history_feature": feature, "icon_detail": icon_detail, "workbook": f"{season_short}_Fixtures.ods"}
     if len(fixtures) > MAX_FIXTURES:
         notes.append(f"{len(fixtures)} fixtures this season; only the first {MAX_FIXTURES} fit the record page.")
     if len(players) > MAX_PLAYERS:
@@ -536,6 +599,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--issue", type=int, help="rebuild an issue that was already built")
     ap.add_argument("--dry-run", action="store_true", help="don't record the build in data/state.json")
     ap.add_argument("--reroll", action="store_true", help="with --issue: pick a different history final")
+    ap.add_argument("--icon", help="archive player number (or player.php link) for the Broch Icons panel")
     args = ap.parse_args(argv)
 
     config = load_json(CONFIG, {})
@@ -576,12 +640,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if highlights_note:
         plan["highlights_note"] = highlights_note
+    if args.icon:
+        m = re.search(r"(\d+)\s*$", args.icon.strip()) or re.search(r"id=(\d+)", args.icon)
+        plan["icon"] = m.group(1) if m else ""
     result = build(plan, rows, config, OUTPUT)
     print(result["checklist"])
 
     if not args.dry_run:
         keep = {k: plan[k] for k in ("issue", "month_label", "after", "through", "build_day", "publish", "built")}
         keep["history"] = plan.get("history", {})
+        if plan.get("icon"):
+            keep["icon"] = plan["icon"]
         issues = [i for i in state.setdefault("issues", []) if i["issue"] != plan["issue"]]
         state["issues"] = sorted(issues + [keep], key=lambda i: i["issue"])
         STATE.parent.mkdir(parents=True, exist_ok=True)

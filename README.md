@@ -67,12 +67,30 @@ archive's note, the archive link and a British Newspaper Archive search covering
 three days after. If the archive has a match photo it's saved as `photos/history.jpg`.
 Copying the newspaper report stays manual, under your own subscription.
 
-**Not happy with the pick?** Comment `reroll` on the pack's issue. Another final is picked
+**Not happy with the pick?** Comment `reroll` on the pack's issue (only you and collaborators
+can). Another final is picked
 (never the rejected one again) and the pack is rebuilt. Rebuilding for any other reason keeps
 the same pick.
 
 Issues 1 to 6 and 18 aren't on FlipHTML5, so finals used there aren't in the list: reroll
 any pick that looks familiar, or add it to `static/history_used.csv`.
+
+## Broch Icons
+
+Comment `icon 729` (the player's archive number, or paste his archive link after `icon`) on
+the pack's issue. The pack is rebuilt with his panel, from his archive profile:
+
+- apps (starts plus subs, so "426 (30)" is 456) and goals
+- born, signed and left
+- honours from his "winners medal" entries, grouped by competition, each season taken from
+  the final itself (a final can fall in the next season)
+- milestones: debut, first goal, every 50 appearances from 100, each medal (noting if he scored
+  in the final), last goal and last appearance
+
+It goes in `icon.csv` and on the workbook's **Icon** sheet, with his archive photo as
+`photos/icon.jpg`. The archive marks some photos as licensed, so check before printing.
+Testimonials and notable goals aren't on the profile, so they're still added by hand.
+The player stays chosen for that issue when the pack is rebuilt.
 
 ## Match reports
 

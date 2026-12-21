@@ -1,0 +1,49 @@
+name: Data pack commands
+
+# Comment on a "Bulletin <n> data pack ready" issue:
+#   reroll                 pick a different history final
+#   icon 729               fill the Broch Icons panel for archive player 729
+#   icon https://thebrocharchive.co.uk/player.php?id=729   (a player link works too)
+# The pack is rebuilt and the issue updated. Only the repo's owner and collaborators can do this.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write
+  issues: write
+
+jobs:
+  command:
+    if: >-
+      contains(github.event.issue.labels.*.name, 'datapack') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+      startsWith(github.event.issue.title, 'Bulletin ')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rebuild the pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.comment.body }}
+          TITLE: ${{ github.event.issue.title }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          ISSUE=$(printf '%s' "$TITLE" | sed -n 's/^Bulletin \([0-9][0-9]*\) data pack ready$/\1/p')
+          if [ -z "$ISSUE" ]; then echo "Couldn't read the issue number from: $TITLE"; exit 0; fi
+          TEXT=$(printf '%s' "$BODY" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
+          if [ "$TEXT" = "reroll" ]; then
+            gh workflow run datapack.yml --repo "$GITHUB_REPOSITORY" -f issue="$ISSUE" -f reroll=true
+            MSG="Picking another history final; the pack and checklist will update in a few minutes."
+          elif printf '%s' "$TEXT" | grep -qE '^icon '; then
+            ID=$(printf '%s' "$TEXT" | grep -oE '(id=)?[0-9]+' | tail -1 | grep -oE '[0-9]+')
+            if [ -z "$ID" ]; then
+              gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "I couldn't find a player number in that. Try \`icon 729\` or paste the player's archive link after \`icon\`."
+              exit 0
+            fi
+            gh workflow run datapack.yml --repo "$GITHUB_REPOSITORY" -f issue="$ISSUE" -f icon="$ID"
+            MSG="Filling the Broch Icons panel for archive player $ID; the pack and checklist will update in a few minutes."
+          else
+            echo "Not a command."; exit 0
+          fi
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "$MSG"

@@ -33,6 +33,10 @@ on:
         type: boolean
         required: false
         default: false
+      icon:
+        description: 'With an issue number: archive player number for the Broch Icons panel'
+        required: false
+        default: ''
       reroll:
         description: 'With an issue number: pick a different history final'
         type: boolean
@@ -80,6 +84,7 @@ jobs:
           INPUT_FORCE: ${{ github.event.inputs.force }}
           INPUT_PREVIEW: ${{ github.event.inputs.preview }}
           INPUT_REROLL: ${{ github.event.inputs.reroll }}
+          INPUT_ICON: ${{ github.event.inputs.icon }}
         run: |
           ARGS=""
           if [ -n "$INPUT_ISSUE" ]; then ARGS="$ARGS --issue $INPUT_ISSUE"; fi
@@ -87,6 +92,7 @@ jobs:
           if [ "$INPUT_FORCE" = "true" ]; then ARGS="$ARGS --force"; fi
           if [ "$INPUT_PREVIEW" = "true" ]; then ARGS="$ARGS --force --dry-run"; fi
           if [ "$INPUT_REROLL" = "true" ]; then ARGS="$ARGS --reroll"; fi
+          if [ -n "$INPUT_ICON" ]; then ARGS="$ARGS --icon $INPUT_ICON"; fi
           python bulletin_pack/build.py $ARGS
 
       - name: Record the build
