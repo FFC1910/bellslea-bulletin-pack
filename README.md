@@ -24,7 +24,7 @@ On build day you get:
 
 | File | What |
 | --- | --- |
-| `match.csv` | one row per first-team game: score block, competition, date, standfirst, Broch line-up (11 + up to 9 subs), goals (up to 10), photo paths, highlights link |
+| `match.csv` | one row per first-team game: score block, competition, date, standfirst, Broch line-up (11 + up to 9 subs), goals (up to 10), photo paths, highlights link (from Nicky Cordiner's YouTube channel; every daily run saves new Fraserburgh videos to `data/highlights.json`, because the channel's feed only shows its latest 15) |
 | `record.csv` | For the Record: the season's fixtures and results (up to 60), league table (18), appearances and goals (up to 45) |
 | `league_table.csv` | round-up table, titled "LEAGUE TABLE: BEGINNING OF &lt;MONTH&gt;" |
 | `2026-7_Fixtures.ods` | the fixtures workbook you used to keep by hand, filled in: First Team (day, date, opponent, H/A/N, competition, score), First Team stats, Tables (Highland League, U21, U18), Dev Teams, U21 and U18 (fixtures and results in the First Team columns), U21 stats and U18 stats, and Line-ups, ready to copy and paste |
@@ -44,7 +44,7 @@ Image columns hold absolute Windows paths inside
 - **Appearances and goals:** the club site's own first-team Appearances and Goals pages for
   the season. These count competitive games only, as the magazine does.
 - **League table:** highlandfootballleague.com, as Brochfax.
-- **Highlights:** the club YouTube channel's feed, matched by opponent and date.
+- **Highlights:** Nicky Cordiner's YouTube channel (`youtube_channel` in `config.json`), matched by "Fraserburgh" or "Broch" plus the opponent in the title, up to 21 days after the game.
 
 Short competition names in the workbook (R1, QF, SF, Final) come from the club site; where
 the site's wording differs from yours, add it to `workbook_competitions` in `config.json`

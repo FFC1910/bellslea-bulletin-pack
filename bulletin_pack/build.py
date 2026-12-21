@@ -39,6 +39,7 @@ REPORTS = ROOT / "reports"
 OVERRIDES = ROOT / "overrides"
 STATIC = ROOT / "static"
 HISTORY_USED = STATIC / "history_used.csv"
+HIGHLIGHTS = ROOT / "data" / "highlights.json"
 OUTPUT = ROOT / "output"
 
 MAX_STARTERS, MAX_SUBS, MAX_GOALS, MAX_PHOTOS = 11, 9, 10, 4
@@ -300,7 +301,8 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
         if x["highlights"]:
             L.append(f"- [x] Highlights: [{x['highlights']['title']}]({x['highlights']['url']})")
         else:
-            L.append(f"- [ ] Highlights: none found on the club channel yet; add `highlights_url` by override if needed")
+            L.append(f"- [ ] Highlights: none found on Nicky Cordiner's channel yet; it's checked daily, or add "
+                     "`highlights_url` by override")
         L.append(f"- Standfirst (overwrite if you like): {style.standfirst(m)}")
         L.append(f"- Club site: {m['url']}")
         L.append("")
@@ -362,11 +364,9 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     for r in unplayed:
         notes.append(f"{r['date']} {r['opponent']} has no result on the club site yet.")
 
-    try:
-        videos = offline["videos"] if "videos" in offline else external.youtube_videos(config["youtube_channel_id"])
-    except Exception as exc:  # noqa: BLE001
-        videos = []
-        notes.append(f"Couldn't read the club YouTube channel ({type(exc).__name__}); highlights links are empty.")
+    videos = offline["videos"] if "videos" in offline else load_json(HIGHLIGHTS, {}).get("videos", [])
+    if plan.get("highlights_note"):
+        notes.append(plan["highlights_note"])
     articles = offline.get("articles") if "articles" in offline else external.pj_articles()
 
     squad: list[str] = []
@@ -405,9 +405,13 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
         notes.append(history_note)
 
     match_rows, extras = [], []
+    taken_videos: set[str] = set()
     for n, m in enumerate(matches, 1):
         d = date.fromisoformat(m["date"])
-        hl = external.find_highlights(videos, d, m["opponent"])
+        hl = external.find_highlights(videos, d, m["opponent"], int(config.get("highlights_days_after", 21)),
+                                      skip=taken_videos)
+        if hl:
+            taken_videos.add(hl["url"])
         thumb = False
         if hl and hl.get("thumb") and not offline:
             thumb = external.download(hl["thumb"], str(pack / "photos" / f"match_{n}_hl.jpg"))
@@ -539,6 +543,19 @@ def main(argv: list[str] | None = None) -> int:
     today = date.fromisoformat(args.date) if args.date else uk_today()
     rows = season_rows(today)
 
+    # Every run saves the channel's newest Fraserburgh videos, so none drop out of YouTube's
+    # 15-video feed before the pack needs them.
+    highlights_note = ""
+    store = load_json(HIGHLIGHTS, {})
+    try:
+        added = external.update_highlights(store, config.get("youtube_channel", "@nickycordiner"))
+        print(f"Highlights: {added} new Fraserburgh video(s), {len(store['videos'])} saved.")
+        if not args.dry_run:
+            HIGHLIGHTS.write_text(json.dumps(store, indent=2) + "\n", "utf-8")
+    except Exception as exc:  # noqa: BLE001
+        highlights_note = f"Couldn't check YouTube for new highlights today ({type(exc).__name__}); saved ones are used."
+        print(highlights_note)
+
     for u in schedule.upcoming(rows, today):
         print(f"{u['month']}: last first-team match {u['last_match']}, build {u['build']}, publish {u['publish']}")
 
@@ -557,6 +574,8 @@ def main(argv: list[str] | None = None) -> int:
             h["match_id"] = ""
             h["rerolls"] = h.get("rerolls", 0) + 1
 
+    if highlights_note:
+        plan["highlights_note"] = highlights_note
     result = build(plan, rows, config, OUTPUT)
     print(result["checklist"])
 

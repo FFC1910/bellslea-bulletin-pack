@@ -5,6 +5,7 @@ says what to look up by hand.
 """
 from __future__ import annotations
 
+import difflib
 import re
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
@@ -40,9 +41,33 @@ def mentions(text: str, opponent: str) -> bool:
     return any(w in k for w in opponent_words(opponent))
 
 
-# ----- YouTube ----------------------------------------------------------------------
+# ----- YouTube highlights (Nicky Cordiner's channel) --------------------------------
+# YouTube's feed only lists a channel's newest 15 uploads, and the channel posts other clubs'
+# games too, so every daily run saves the Fraserburgh videos it sees in data/highlights.json and
+# the pack looks them up there.
+CHANNEL_PAGE = "https://www.youtube.com/{}"
+
+
+def is_broch(title: str) -> bool:
+    """Title mentions Fraserburgh (allowing for typos like 'Fraesrburgh') or the Broch."""
+    words = re.findall(r"[a-z]+", title.lower())
+    if "broch" in words:
+        return True
+    return any(difflib.SequenceMatcher(None, w, "fraserburgh").ratio() >= 0.8 for w in words if len(w) >= 9)
+
+
+def resolve_channel_id(handle: str) -> str:
+    """'@nickycordiner' -> 'UC...', read from the channel page."""
+    resp = requests.get(CHANNEL_PAGE.format(handle), headers={**HEADERS, "Accept-Language": "en-GB"}, timeout=30)
+    resp.raise_for_status()
+    m = (re.search(r'"(?:externalId|channelId)":"(UC[\w-]{22})"', resp.text)
+         or re.search(r'youtube\.com/channel/(UC[\w-]{22})', resp.text))
+    if not m:
+        raise RuntimeError(f"couldn't find the channel ID for {handle}")
+    return m.group(1)
+
+
 def youtube_videos(channel_id: str) -> list[dict[str, str]]:
-    """The channel's latest uploads (YouTube's feed holds the newest 15)."""
     resp = requests.get(YT_FEED.format(channel_id), headers=HEADERS, timeout=30)
     resp.raise_for_status()
     return parse_youtube_feed(resp.text)
@@ -52,29 +77,47 @@ def parse_youtube_feed(xml: str) -> list[dict[str, str]]:
     root = ET.fromstring(xml)
     out = []
     for e in root.findall("a:entry", NS):
-        link = e.find("a:link", NS)
-        thumb = e.find("media:group/media:thumbnail", NS)
         vid = e.find("yt:videoId", NS)
+        if vid is None:
+            continue
         out.append({
-            "title": e.findtext("a:title", "", NS),
-            "url": f"https://youtu.be/{vid.text}" if vid is not None else (link.get("href") if link is not None else ""),
+            "video_id": vid.text, "title": e.findtext("a:title", "", NS),
+            "url": f"https://youtu.be/{vid.text}",
             "published": (e.findtext("a:published", "", NS) or "")[:10],
-            "thumb": thumb.get("url") if thumb is not None else "",
+            "thumb": f"https://i.ytimg.com/vi/{vid.text}/hqdefault.jpg",
         })
     return out
 
 
-def find_highlights(videos: list[dict[str, str]], match_day: date, opponent: str) -> dict[str, str] | None:
-    """The upload naming the opponent posted from match day to ten days after."""
+def update_highlights(store: dict[str, Any], handle: str) -> int:
+    """Add the channel's latest Fraserburgh videos to the store; returns how many were new."""
+    if store.get("channel") != handle or not store.get("channel_id"):
+        store["channel"], store["channel_id"] = handle, resolve_channel_id(handle)
+    known = {v["video_id"] for v in store.setdefault("videos", [])}
+    new = [v for v in youtube_videos(store["channel_id"]) if v["video_id"] not in known and is_broch(v["title"])]
+    store["videos"].extend(new)
+    store["videos"].sort(key=lambda v: v.get("published", ""), reverse=True)
+    return len(new)
+
+
+def find_highlights(videos: list[dict[str, str]], match_day: date, opponent: str,
+                    days_after: int = 21, skip: set[str] | None = None) -> dict[str, str] | None:
+    """The Fraserburgh video for this match: one tagged with its date, else the first upload
+    naming the opponent from match day to `days_after` days later. Videos in `skip` (already
+    given to another game) are passed over."""
+    videos = [v for v in videos if v.get("url") not in (skip or set())]
+    for v in videos:
+        if v.get("match_date") == match_day.isoformat():
+            return v
     best = None
     for v in videos:
         try:
             pub = datetime.fromisoformat(v["published"]).date()
         except ValueError:
             continue
-        if not (match_day <= pub <= match_day + timedelta(days=10)):
+        if not (match_day <= pub <= match_day + timedelta(days=days_after)):
             continue
-        if mentions(v["title"], opponent) and (best is None or pub < best[0]):
+        if is_broch(v["title"]) and mentions(v["title"], opponent) and (best is None or pub < best[0]):
             best = (pub, v)
     return best[1] if best else None
 

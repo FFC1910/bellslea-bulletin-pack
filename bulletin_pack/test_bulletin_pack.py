@@ -190,10 +190,24 @@ class History(unittest.TestCase):
 
 class External(unittest.TestCase):
     def test_highlights_match(self):
-        vids = [{"title": "HIGHLIGHTS | Fraserburgh 2-1 Formartine Utd", "url": "u1", "published": "2026-11-28", "thumb": ""},
-                {"title": "HIGHLIGHTS | Invergordon 0-7 Fraserburgh", "url": "u2", "published": "2026-11-22", "thumb": ""}]
+        vids = [{"title": "Fraserburgh v Formartine United | Aberdeenshire Cup Final 2026/27", "url": "u1",
+                 "published": "2026-12-07"},
+                {"title": "4 Goals in Broch Buckie Battle | Fraesrburgh v Buckie Thistle Match Day 21", "url": "u2",
+                 "published": "2026-12-13"},
+                {"title": "1st League win since August!! | Banks O' Dee v Buckie Thistle | Match Day 18", "url": "u3",
+                 "published": "2026-12-08"},
+                {"title": "Huntly v Fraserburgh", "url": "u4", "published": "2026-11-01", "match_date": "2026-10-31"}]
         self.assertEqual(external.find_highlights(vids, date(2026, 11, 27), "Formartine United")["url"], "u1")
+        self.assertEqual(external.find_highlights(vids, date(2026, 12, 12), "Buckie Thistle")["url"], "u2")
+        # the Banks O' Dee v Buckie video is never taken for a Fraserburgh game
+        self.assertNotEqual(external.find_highlights(vids, date(2026, 12, 7), "Buckie Thistle")["url"], "u3")
+        self.assertIsNone(external.find_highlights(vids, date(2026, 12, 12), "Buckie Thistle", skip={"u2"}))
+        self.assertEqual(external.find_highlights(vids, date(2026, 10, 31), "Turriff United")["url"], "u4")
         self.assertIsNone(external.find_highlights(vids, date(2026, 11, 14), "Huntly"))
+
+    def test_is_broch(self):
+        self.assertTrue(external.is_broch("Fraesrburgh v Buckie Thistle"))
+        self.assertFalse(external.is_broch("Colony Park v Longside | Match Day 14/15"))
 
     def test_feed(self):
         xml = ('<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" '
@@ -201,7 +215,14 @@ class External(unittest.TestCase):
                '<title>Keith v Fraserburgh</title><published>2026-12-20T10:00:00+00:00</published>'
                '<media:group><media:thumbnail url="https://i.ytimg.com/vi/abc/hqdefault.jpg"/></media:group></entry></feed>')
         v = external.parse_youtube_feed(xml)[0]
-        self.assertEqual((v["url"], v["published"]), ("https://youtu.be/abc", "2026-12-20"))
+        self.assertEqual((v["url"], v["published"], v["video_id"]), ("https://youtu.be/abc", "2026-12-20", "abc"))
+
+    def test_seeded_store_covers_december(self):
+        import json
+        vids = json.loads((HERE.parent / "data" / "highlights.json").read_text("utf-8"))["videos"]
+        for d, opp in [("2026-12-05", "Rothes"), ("2026-12-12", "Buckie Thistle"), ("2026-12-16", "Banks O Dee"),
+                       ("2026-12-19", "Keith")]:
+            self.assertIsNotNone(external.find_highlights(vids, date.fromisoformat(d), opp), d)
 
 
 class Pack(unittest.TestCase):
