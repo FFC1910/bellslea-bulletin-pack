@@ -280,6 +280,8 @@ ARCHIVE_RETRY_WAITS = (60, 180)  # seconds; the archive's bot check sometimes cl
 def archive_page(url: str, offline: dict[str, Any]) -> str:
     if url in offline:
         return offline[url]
+    if offline:  # a test run: never go to the live archive
+        raise archive_http.ArchiveFetchError(f"not in the saved pages: {url}")
     if url not in _ARCHIVE_CACHE:
         waits = list(ARCHIVE_RETRY_WAITS) if not offline else []
         while True:
