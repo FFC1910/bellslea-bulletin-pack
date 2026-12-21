@@ -96,6 +96,17 @@ jobs:
         if: github.event.inputs.check_drive != 'true'
         run: pip install -r requirements.txt
 
+      - name: Set up Google Drive access (rclone)
+        if: github.event.inputs.check_drive != 'true' && env.HAS_RCLONE == 'true'
+        env:
+          RCLONE_CONFIG_TEXT: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          mkdir -p ~/.config/rclone
+          # (not named RCLONE_CONFIG: rclone reads that variable as the config file's path)
+          printf '%s\n' "$RCLONE_CONFIG_TEXT" > ~/.config/rclone/rclone.conf
+          which pdftoppm || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils >/dev/null)
+
       - name: Tests
         if: github.event.inputs.check_drive != 'true'
         run: python -m unittest discover -s bulletin_pack -p 'test_*.py' -v
@@ -104,6 +115,7 @@ jobs:
         if: github.event.inputs.check_drive != 'true'
         id: build
         env:
+          DRIVE_DIR: ${{ env.HAS_RCLONE == 'true' && (vars.DRIVE_DATAPACK_DIR || 'gdrive:2026-27 Broch/Bellslea Bulletin 2026-27') || '' }}
           INPUT_ISSUE: ${{ github.event.inputs.issue }}
           INPUT_DATE: ${{ github.event.inputs.date }}
           INPUT_FORCE: ${{ github.event.inputs.force }}
@@ -126,7 +138,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/state.json static/history_used.csv
+          git add data/state.json static/history_used.csv static/covers
           if ! git diff --staged --quiet; then
             git commit -m "Record Bulletin ${{ steps.build.outputs.issue }} data pack"
             git pull --rebase origin "${GITHUB_REF_NAME}" || true
@@ -188,10 +200,6 @@ jobs:
           ISSUE: ${{ steps.build.outputs.issue }}
           DRIVE_DIR: ${{ vars.DRIVE_DATAPACK_DIR || 'gdrive:2026-27 Broch/Bellslea Bulletin 2026-27' }}
         run: |
-          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
-          mkdir -p ~/.config/rclone
-          # (not named RCLONE_CONFIG: rclone reads that variable as the config file's path)
-          printf '%s\n' "$RCLONE_CONFIG_TEXT" > ~/.config/rclone/rclone.conf
           OLD=$(rclone cat "$DRIVE_DIR/datapack/ISSUE.txt" 2>/dev/null | tr -d '[:space:]' || true)
           if [ -n "$OLD" ] && [ "$OLD" != "$ISSUE" ]; then
             echo "Moving issue $OLD's pack to datapack-archive/bulletin-$OLD"

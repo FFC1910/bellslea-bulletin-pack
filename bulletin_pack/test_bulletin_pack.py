@@ -22,6 +22,7 @@ import icon  # noqa: E402
 import lineups  # noqa: E402
 import roundup  # noqa: E402
 import bbc  # noqa: E402
+import covers  # noqa: E402
 import report_issue  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
@@ -339,6 +340,15 @@ class BBC(unittest.TestCase):
         m = {"ffc": 3, "opp": 2, "opponent": "Huntly", "competition": "Highland League", "side": "H",
              "goals": [{"minute": "60"}, {"minute": "70"}, {"minute": "75"}], "ht_us": 0, "ht_them": 1, "opp_goals": []}
         self.assertEqual(roundup.describe(m), "coming from behind to beat Huntly 3-2 at Bellslea")
+
+
+class Covers(unittest.TestCase):
+    def test_back_issues(self):
+        folder = HERE.parent / "static" / "covers"
+        self.assertEqual(covers.back_issues(35, folder, ""), ([34, 33, 32], []))
+        wanted, notes = covers.back_issues(36, folder, "")
+        self.assertEqual(wanted, [35, 34, 33])
+        self.assertTrue(notes and "issue 35" in notes[0])
 
 
 class External(unittest.TestCase):

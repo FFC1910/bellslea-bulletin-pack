@@ -51,6 +51,14 @@ the site's wording differs from yours, add it to `workbook_competitions` in `con
 (for example `"Aberdeenshire Cup (2nd)": "Aberdeenshire Cup QF"`). The U21 and U18 tables
 are the ones Brochfax reads from your COMET Live screenshots.
 
+## Back issues
+
+The covers of the three issues before this one go in the pack as `photos/back_issue_<n>.jpg`,
+newest first in `back_issues.csv`. They're kept in `static/covers/<n>.jpg` (1600 pixels wide).
+Issues 32 to 34 were added by hand; from then on a missing cover is made from page 1 of
+`Bellslea Bulletin <n>.pdf` in the Bulletin folder on Google Drive, and saved for next time.
+So once an issue's PDF is in that folder, nothing else is needed.
+
 ## Drafts: openers and the Highland League round-up
 
 Plain-rule drafts (no AI) for you to rewrite:

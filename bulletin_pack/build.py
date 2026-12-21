@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import archive_http  # noqa: E402
 import bbc  # noqa: E402
+import covers  # noqa: E402
 import external  # noqa: E402
 import factcheck  # noqa: E402
 import history  # noqa: E402
@@ -446,6 +447,11 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
           "`text/openers.txt`",
           "- [ ] Highland League round-up: draft paragraph, results and the table's movement on the Round-up "
           "sheet and `text/roundup.txt`", ""]
+    got = plan.get("back_issues", [])
+    L += ["## Back issues", "",
+          (f"- [x] Covers of issues {', '.join(str(n) for n in got)} in `photos/back_issue_<n>.jpg` (newest first in "
+           "`back_issues.csv`)" if len(got) == 3 else
+           f"- [ ] Only {len(got)} of the 3 back-issue covers found; see the warnings"), ""]
     L += ["## Other pages", "",
           f"- [x] Fixtures workbook (`{plan['workbook']}`): Match Action blocks for each game, First Team, "
           "stats, tables, Dev Teams, U21 and U18 fixtures and stats, History and Icon, for copying and pasting",
@@ -620,6 +626,20 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     roundup_detail = {"text": roundup_text, "games": league, "table": table,
                       "before": roundup.table_before(table, league) if table else [], "period": period}
 
+    # Back issues: the three previous covers, copied into the pack
+    back, cover_notes = covers.back_issues(issue, STATIC / "covers",
+                                           None if not offline else offline.get("drive_dir", ""))
+    notes.extend(cover_notes)
+    back_row: dict[str, Any] = {}
+    for i, n in enumerate(back, 1):
+        src = covers.cover_path(STATIC / "covers", n)
+        back_row[f"cover{i}_issue"] = n
+        if src.exists():
+            shutil.copy2(src, pack / "photos" / f"back_issue_{n}.jpg")
+            back_row[f"cover{i}_img"] = win_path(config, "photos", f"back_issue_{n}.jpg")
+    write_csv(pack / "back_issues.csv", [f"cover{i}_{f}" for i in (1, 2, 3) for f in ("issue", "img")], [back_row])
+    plan["back_issues"] = [n for n in back if covers.cover_path(STATIC / "covers", n).exists()]
+
     history_fields = ["match_date", "opponent", "side", "competition", "score", "venue", "scorers", "season",
                       "archive_url", "bna_search_url", "photo_img", "lineup_text", "subs_text", "manager",
                       "archive_note"]
@@ -627,7 +647,7 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     write_csv(pack / "icon.csv", ["player_id", "player_name", "photo_img", "apps", "goals", "born", "signed", "left",
                                   "honours_text", "milestones_text"], [icon_row] if icon_row else [])
     if STATIC.exists():
-        for f in STATIC.glob("*.csv"):
+        for f in STATIC.glob("*.csv"):  # (static/covers stays out: only the three above go in)
             shutil.copy2(f, pack / "static" / f.name)
     overrides = apply_overrides(pack, issue)
     # The workbook is made last, from the pack as it now stands, so overrides show up in it too.
@@ -637,7 +657,7 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
                             openers)
 
     plan = {**plan, "fixtures": min(len(fixtures), MAX_FIXTURES), "players": min(len(players), MAX_PLAYERS),
-            "table_title": title, "matches": len(matches), "history_feature": feature, "icon_detail": icon_detail, "workbook": f"{season_short}_Fixtures.ods"}
+            "table_title": title, "matches": len(matches), "back_issues": plan.get("back_issues", []), "history_feature": feature, "icon_detail": icon_detail, "workbook": f"{season_short}_Fixtures.ods"}
     if len(fixtures) > MAX_FIXTURES:
         notes.append(f"{len(fixtures)} fixtures this season; only the first {MAX_FIXTURES} fit the record page.")
     if len(players) > MAX_PLAYERS:
