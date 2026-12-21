@@ -43,10 +43,18 @@ def fetch_from_drive(n: int, covers: Path, drive_dir: str) -> str:
     return ""
 
 
-def back_issues(issue: int, covers: Path, drive_dir: str | None = None) -> tuple[list[int], list[str]]:
-    """The three previous issue numbers (newest first) and notes on any cover still missing."""
+def back_issues(issue: int, covers: Path, drive_dir: str | None = None,
+                skip: list[int] | None = None) -> tuple[list[int], list[str]]:
+    """The three previous issue numbers (newest first, leaving out any in `skip`) and notes on
+    any cover still missing."""
     drive_dir = drive_dir if drive_dir is not None else os.environ.get("DRIVE_DIR", "")
-    wanted = [issue - 1, issue - 2, issue - 3]
+    skip = set(skip or [])
+    wanted: list[int] = []
+    n = issue - 1
+    while len(wanted) < 3 and n > 0:
+        if n not in skip:
+            wanted.append(n)
+        n -= 1
     notes = []
     for n in wanted:
         if n > 0 and not cover_path(covers, n).exists():

@@ -628,7 +628,8 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
 
     # Back issues: the three previous covers, copied into the pack
     back, cover_notes = covers.back_issues(issue, STATIC / "covers",
-                                           None if not offline else offline.get("drive_dir", ""))
+                                           None if not offline else offline.get("drive_dir", ""),
+                                           config.get("back_issues_skip", []))
     notes.extend(cover_notes)
     back_row: dict[str, Any] = {}
     for i, n in enumerate(back, 1):

@@ -10,5 +10,8 @@
   "history_min_years": 10,
   "youtube_channel": "@nickycordiner",
   "highlights_days_after": 21,
-  "matchday_repo": "FFC1910/broch-matchday-bot"
+  "matchday_repo": "FFC1910/broch-matchday-bot",
+  "back_issues_skip": [
+    35
+  ]
 }

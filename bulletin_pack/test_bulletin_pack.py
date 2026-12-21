@@ -349,6 +349,8 @@ class Covers(unittest.TestCase):
         wanted, notes = covers.back_issues(36, folder, "")
         self.assertEqual(wanted, [35, 34, 33])
         self.assertTrue(notes and "issue 35" in notes[0])
+        self.assertEqual(covers.back_issues(36, folder, "", skip=[35]), ([34, 33, 32], []))
+        self.assertEqual(covers.back_issues(37, folder, "", skip=[35])[0], [36, 34, 33])
 
 
 class External(unittest.TestCase):

@@ -59,6 +59,9 @@ Issues 32 to 34 were added by hand; from then on a missing cover is made from pa
 `Bellslea Bulletin <n>.pdf` in the Bulletin folder on Google Drive, and saved for next time.
 So once an issue's PDF is in that folder, nothing else is needed.
 
+Issues listed in `back_issues_skip` in `config.json` are left out (35 is, so issue 36 shows
+34, 33 and 32).
+
 ## Drafts: openers and the Highland League round-up
 
 Plain-rule drafts (no AI) for you to rewrite:
