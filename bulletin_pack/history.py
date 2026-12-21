@@ -137,7 +137,8 @@ def parse_match(html: str) -> dict[str, Any]:
             if el.name == "h2":
                 break
             if el.name == "h3":
-                label = clean(el.get_text()).lower()
+                # "Fraserburgh FC · Starting XI": the team name is there for phones only
+                label = clean(el.get_text()).lower().split("·")[-1].strip()
                 continue
             a = el.find("a")
             if a is None:
