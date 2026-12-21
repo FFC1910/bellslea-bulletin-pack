@@ -28,6 +28,7 @@ import external  # noqa: E402
 import factcheck  # noqa: E402
 import history  # noqa: E402
 import icon  # noqa: E402
+import lineups  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
 import thebroch  # noqa: E402
@@ -373,6 +374,9 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
         else:
             L.append(f"- [ ] Highlights: none found on Nicky Cordiner's channel yet; it's checked daily, or add "
                      "`highlights_url` by override")
+        flag = any("twice" in n or "not the" in n for n in m.get("lineup_notes", []))
+        L.append(f"- [{' ' if flag else 'x'}] Line-up and numbers from {m.get('lineup_source', 'the club site')}"
+                 + (": " + "; ".join(m["lineup_notes"]) if m.get("lineup_notes") else ""))
         L.append(f"- Standfirst (overwrite if you like): {style.standfirst(m)}")
         L.append(f"- Club site: {m['url']}")
         L.append("")
@@ -441,7 +445,28 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
             notes.append(f"No result page for {r['date']} {r['opponent']}; its spread was left out.")
             continue
         html = offline.get(r["url"]) or thebroch.fetch(r["url"])
-        matches.append(match_record(r, thebroch.parse_match_page(html), config))
+        m = match_record(r, thebroch.parse_match_page(html), config)
+        m["lineup_source"], m["lineup_notes"] = "the club site", []
+        try:
+            posted = (offline.get(f"lineup:{r['date']}") if offline
+                      else lineups.fetch_posted(r["date"], config.get("matchday_repo", "FFC1910/broch-matchday-bot")))
+        except lineups.NoToken:
+            posted = None
+            token_note = ("Shirt numbers come from the club site because the MATCHDAY_LINEUPS_TOKEN secret isn't set "
+                          "(see the README).")
+            if token_note not in notes:
+                notes.append(token_note)
+        except Exception as exc:  # noqa: BLE001
+            posted = None
+            notes.append(f"Couldn't read the matchday bot's line-up for {r['date']} ({str(exc)[:120]}).")
+        if posted:
+            m, m["lineup_notes"] = lineups.merge(m, posted)
+            m["lineup_source"] = f"the matchday graphic ({posted.get('source', 'matchday bot')})"
+        dups = lineups.duplicate_numbers(m["starters"] + m["subs"])
+        if dups:
+            m["lineup_notes"].append(f"number{'s' if len(dups) > 1 else ''} {', '.join(dups)} "
+                                     f"appear{'s' if len(dups) == 1 else ''} twice; check the shirt numbers")
+        matches.append(m)
     unplayed = [r for r in schedule.first_team(rows) if plan["after"] < r["date"] <= plan["through"]
                 and r["ffc"] is None]
     for r in unplayed:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ import external  # noqa: E402
 import factcheck  # noqa: E402
 import history  # noqa: E402
 import icon  # noqa: E402
+import lineups  # noqa: E402
 import report_issue  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
@@ -219,6 +221,47 @@ class Icon(unittest.TestCase):
         self.assertTrue(rec["milestones_text"].startswith("2018 | Debut vs Fort William | 2018 | First goal"))
 
 
+class Lineups(unittest.TestCase):
+    def setUp(self):
+        row = next(r for r in nov_rows() if r["date"] == "2026-11-27")
+        self.m = build.match_record(row, page("match_20261127_formartine.html"), CONFIG)
+
+    def test_merge_keeps_club_site_events(self):
+        posted = {"source": "BBC Sport", "starters": [{"number": 1, "name": "Rodrigo Vitols"},
+                                                      {"number": 4, "name": "Jamie MacLellan"},
+                                                      {"number": 14, "name": "Logan Watt"}],
+                  "subs": [{"number": 16, "name": "Sean Butcher"}, {"number": 99, "name": "New Lad"}]}
+        merged, notes = lineups.merge(self.m, posted)
+        watt = merged["starters"][2]
+        self.assertEqual((watt["no"], watt["goals"], watt["off"]), ("14", ["15"], "68"))
+        self.assertEqual(merged["subs"][0]["no"], "16")  # was 17 on the club site
+        self.assertEqual(merged["starters"][1]["name"], "Jamie Maclellan")  # club site spelling, bot's number
+        self.assertTrue(any("New Lad" in n for n in notes))
+        self.assertTrue(any("not the matchday graphic" in n for n in notes))
+        self.assertTrue(any("corrected" in n for n in notes))
+
+    def test_two_sims_need_first_names(self):
+        m = {**self.m, "starters": [{"no": "2", "name": "Will Sim", "goals": []},
+                                    {"no": "3", "name": "Greg Sim", "goals": ["10"]}], "subs": []}
+        merged, _ = lineups.merge(m, {"starters": [{"number": 6, "name": "G. Sim"}, {"number": 2, "name": "W Sim"}],
+                                      "subs": []})
+        self.assertEqual([(p["name"], p["no"]) for p in merged["starters"]], [("Greg Sim", "6"), ("Will Sim", "2")])
+        self.assertEqual(merged["starters"][0]["goals"], ["10"])
+
+    def test_duplicates(self):
+        self.assertEqual(lineups.duplicate_numbers([{"no": "16"}, {"no": "20"}, {"no": "16"}, {"no": "20"}, {"no": "1"}]),
+                         ["16", "20"])
+
+    def test_no_token(self):
+        old = os.environ.pop("MATCHDAY_LINEUPS_TOKEN", None)
+        try:
+            with self.assertRaises(lineups.NoToken):
+                lineups.fetch_posted("2026-12-05", "FFC1910/broch-matchday-bot", token="")
+        finally:
+            if old is not None:
+                os.environ["MATCHDAY_LINEUPS_TOKEN"] = old
+
+
 class External(unittest.TestCase):
     def test_highlights_match(self):
         vids = [{"title": "Fraserburgh v Formartine United | Aberdeenshire Cup Final 2026/27", "url": "u1",
@@ -268,6 +311,8 @@ class Pack(unittest.TestCase):
             "players": thebroch.merge_season_stats([["Barbour", "Scott", "24", "6", "30"]],
                                                    [["Barbour", "Scott", "14"], ["Sopel", "Aidan", "1"]]),
             "u21": [], "u18": [], "Under 21s": [], "Under 18s": [],
+            "lineup:2026-11-27": {"source": "BBC Sport", "starters": [{"number": 1, "name": "Rodrigo Vitols"}],
+                                  "subs": []},
             "honours": (FIX / "archive_honours.html").read_text("utf-8"),
             history.MATCH_URL.format("2648"): (FIX / "archive_match_2648.html").read_text("utf-8"),
             icon.PLAYER_URL.format("682"): (FIX / "archive_player_682.html").read_text("utf-8"),
@@ -311,6 +356,8 @@ class Pack(unittest.TestCase):
                 ic = next(csv.DictReader(fh))
             self.assertEqual((ic["player_name"], ic["apps"], ic["goals"]), ("KIERAN SIMPSON", "227", "26"))
             self.assertIn("Kieran Simpson", res["checklist"])
+            self.assertIn("Line-up and numbers from the matchday graphic (BBC Sport)", res["checklist"])
+            self.assertIn("Line-up and numbers from the club site", res["checklist"])
 
     def test_workbook_competitions(self):
         import workbook

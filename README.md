@@ -51,6 +51,29 @@ the site's wording differs from yours, add it to `workbook_competitions` in `con
 (for example `"Aberdeenshire Cup (2nd)": "Aberdeenshire Cup QF"`). The U21 and U18 tables
 are the ones Brochfax reads from your COMET Live screenshots.
 
+## Shirt numbers
+
+The club site's line-ups often have numbering mistakes, so the pack takes line-ups and shirt
+numbers from the matchday bot (FFC1910/broch-matchday-bot) when it can. That bot saves each
+line-up it posts to Facebook, with numbers from BBC Sport, the Comet sheet or the app, to
+`data/lineups/<date>.json` (from 21 December 2026 on). The pack matches its players to the club
+site's by name, so goals and substitution minutes still come from the club site.
+
+For games the bot didn't post (or before that date), the club site's line-up is used and the
+checklist flags any number that appears twice.
+
+The matchday bot's repo is private, so the pack needs a read-only token, set up once:
+
+1. On GitHub, open your profile picture → **Settings** → **Developer settings** →
+   **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Name it `Bulletin pack reads line-ups`. Choose an expiry (the checklist warns if it stops
+   working). **Resource owner:** FFC1910. **Repository access:** *Only select repositories* →
+   `broch-matchday-bot`. **Permissions** → Repository permissions → **Contents: Read-only**.
+   Nothing else.
+3. Generate it and copy it.
+4. In this repo: **Settings** → **Secrets and variables** → **Actions** → **New repository
+   secret**. Name `MATCHDAY_LINEUPS_TOKEN`, paste the token, save.
+
 ## History feature
 
 Each pack picks a random cup final Fraserburgh won, from the deciding matches linked on the

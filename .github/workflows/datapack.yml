@@ -85,6 +85,7 @@ jobs:
           INPUT_PREVIEW: ${{ github.event.inputs.preview }}
           INPUT_REROLL: ${{ github.event.inputs.reroll }}
           INPUT_ICON: ${{ github.event.inputs.icon }}
+          MATCHDAY_LINEUPS_TOKEN: ${{ secrets.MATCHDAY_LINEUPS_TOKEN }}
         run: |
           ARGS=""
           if [ -n "$INPUT_ISSUE" ]; then ARGS="$ARGS --issue $INPUT_ISSUE"; fi
