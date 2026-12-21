@@ -34,7 +34,7 @@ on:
         required: false
         default: false
       icon:
-        description: 'With an issue number: archive player number for the Broch Icons panel'
+        description: 'Archive player number for the Broch Icons panel (with an issue number, or with preview to test it)'
         required: false
         default: ''
       reroll:
