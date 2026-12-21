@@ -314,7 +314,12 @@ def pick_history(plan: dict[str, Any], config: dict[str, Any], pack: Path,
         if pick is None:
             return None, "Every cup final has been featured (or rejected); nothing left to pick."
         url = history.MATCH_URL.format(pick["match_id"])
-        feature = history.feature(pick, history.parse_match(archive_page(url, offline)))
+        page_html = archive_page(url, offline)
+        feature = history.feature(pick, history.parse_match(page_html))
+        if not feature["lineup_text"] and not offline:  # show the markup in the log, to fix the reader
+            i = page_html.find("Starting XI")
+            print("No line-up read from the archive page; its markup there is:\n"
+                  + page_html[max(0, i - 1500): i + 1500] if i >= 0 else "No 'Starting XI' on the page.")
     except Exception as exc:  # noqa: BLE001
         return None, (f"Couldn't pick the history final from the archive ({str(exc)[:150]}). "
                       "Comment `rebuild` on this issue to try again later.")
