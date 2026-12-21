@@ -25,11 +25,29 @@ class NoToken(RuntimeError):
     pass
 
 
+_CHECKED: dict[str, bool] = {}
+
+
+def _check_access(repo: str, token: str) -> None:
+    """GitHub says 'not found' for a private repo the token can't see, so check once that the
+    token can read the bot's own state file before taking a 404 to mean 'no line-up saved'."""
+    if _CHECKED.get(repo):
+        return
+    resp = requests.get(f"https://api.github.com/repos/{repo}/contents/data/posted_lineups.json", timeout=30,
+                        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+    if resp.status_code in (401, 403, 404):
+        raise RuntimeError(f"the MATCHDAY_LINEUPS_TOKEN can't read {repo} (HTTP {resp.status_code}); "
+                           "it may have expired or not include that repo")
+    resp.raise_for_status()
+    _CHECKED[repo] = True
+
+
 def fetch_posted(match_date: str, repo: str, token: str | None = None) -> dict[str, Any] | None:
     """The matchday bot's saved line-up for a date, or None if it didn't post one."""
     token = token or os.environ.get("MATCHDAY_LINEUPS_TOKEN", "")
     if not token:
         raise NoToken("no MATCHDAY_LINEUPS_TOKEN secret")
+    _check_access(repo, token)
     resp = requests.get(API.format(repo=repo, date=match_date), timeout=30,
                         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
     if resp.status_code == 404:
