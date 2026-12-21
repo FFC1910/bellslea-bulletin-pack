@@ -9,6 +9,7 @@ Sheets:
   Dev Teams         Under 21 and Under 18 games under month headings
   U21, U18          that team's fixtures and results in the First Team columns
   U21 stats, U18 stats  as First Team stats
+  Round-up          draft Highland League round-up, the table with last period's positions, results
   History           the history feature's final, if one was picked
   Icon              the Broch Icons panel, if a player was chosen
 """
@@ -171,10 +172,16 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
                    youth_stats: dict[str, list[dict[str, Any]]] | None = None,
                    history_feature: dict[str, Any] | None = None,
                    icon_detail: dict[str, Any] | None = None,
-                   match_action: list[dict[str, Any]] | None = None) -> None:
+                   match_action: list[dict[str, Any]] | None = None,
+                   roundup_detail: dict[str, Any] | None = None,
+                   openers: list[str] | None = None) -> None:
     book = Book()
-    if match_action:
-        rows_ma, heads_ma = match_action_rows(match_action)
+    if match_action or openers:
+        rows_ma, heads_ma = match_action_rows(match_action or [])
+        if openers:
+            top = [["Openers (drafts)"], ["Whole run", openers[0]]] + [["", o] for o in openers[1:]] + [[]]
+            heads_ma = {0} | {h + len(top) for h in heads_ma}
+            rows_ma = top + rows_ma
         book.sheet("Match Action", rows_ma, [3.0, 13.0, 1.2, 1.2, 6.0], bold_rows=heads_ma)
 
     def fixtures(team: str) -> list[list[Any]]:
@@ -227,6 +234,27 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
     for team, short in (("Under 21s", "U21"), ("Under 18s", "U18")):
         book.sheet(short, fixtures(team), fixture_widths)
         book.sheet(f"{short} stats", stats(youth_stats.get(team, [])), stats_widths, bold_rows={0})
+
+    if roundup_detail and (roundup_detail.get("text") or roundup_detail.get("games")):
+        rd = roundup_detail
+        before = {r["club"]: r["pos"] for r in rd.get("before", [])}
+        rr: list[list[Any]] = [[f"Highland League round-up: {rd['period']} (draft)"], [rd.get("text", "")], [],
+                               ["Table now", "", "P", "W", "D", "L", "GD", "Pts", "Was"]]
+        heads = {0, 3}
+        for t in rd.get("table", []):
+            club = style.club_name(t["club"])
+            rr.append([t["pos"], club, t["p"], t["w"], t["d"], t["l"], t["gd"], t["pts"],
+                       before.get(club, "")])
+        rr.append([])
+        heads.add(len(rr))
+        rr.append([f"League results, {rd['period']}"])
+        day = ""
+        for g in rd.get("games", []):
+            d = date.fromisoformat(g["date"])
+            label = f"{d:%a} {style.ordinal(d.day)} {d:%b}"
+            rr.append([label if label != day else "", f"{g['home']} {g['hg']}-{g['ag']} {g['away']}"])
+            day = label
+        book.sheet("Round-up", rr, [2.6, 12.0, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2, 1.2], bold_rows=heads)
 
     if history_feature:
         f = history_feature

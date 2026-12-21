@@ -29,6 +29,7 @@ import factcheck  # noqa: E402
 import history  # noqa: E402
 import icon  # noqa: E402
 import lineups  # noqa: E402
+import roundup  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
 import thebroch  # noqa: E402
@@ -42,6 +43,7 @@ OVERRIDES = ROOT / "overrides"
 STATIC = ROOT / "static"
 HISTORY_USED = STATIC / "history_used.csv"
 HIGHLIGHTS = ROOT / "data" / "highlights.json"
+HFL_RESULTS = ROOT / "data" / "hfl_results.json"
 OUTPUT = ROOT / "output"
 
 MAX_STARTERS, MAX_SUBS, MAX_GOALS, MAX_PHOTOS = 11, 9, 10, 4
@@ -180,6 +182,23 @@ def record_row(season: str, fixtures: list[dict[str, Any]], table: list[dict[str
         row.update({f"pl{i}_name": p["name"], f"pl{i}_start": p["start"], f"pl{i}_sub": p["sub"],
                     f"pl{i}_apps": p["apps"], f"pl{i}_goals": p["goals"]})
     return row
+
+
+def period_name(first: str, through: str) -> str:
+    """'December', or 'December and January' when a pack covers two months (from its first game)."""
+    end = date.fromisoformat(through)
+    try:
+        start = date.fromisoformat(first)
+    except ValueError:
+        start = end
+    months: list[str] = []
+    d = date(start.year, start.month, 1)
+    while d <= end:
+        months.append(f"{d:%B}")
+        d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    if not months:
+        return f"{end:%B}"
+    return months[0] if len(months) == 1 else ", ".join(months[:-1]) + " and " + months[-1]
 
 
 def match_action_games(pack: Path) -> list[dict[str, Any]]:
@@ -405,6 +424,11 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
     else:
         L += ["- [ ] No player chosen. Comment `icon <archive number or player link>` on this issue "
               "(for example `icon 729` for Marc Dickson) and the panel is filled in.", ""]
+    L += ["## Drafts to edit", "",
+          "- [ ] Openers: a line for the whole run and one per game, top of the Match Action sheet and "
+          "`text/openers.txt`",
+          "- [ ] Highland League round-up: draft paragraph, results and the table's movement on the Round-up "
+          "sheet and `text/roundup.txt`", ""]
     L += ["## Other pages", "",
           f"- [x] Fixtures workbook (`{plan['workbook']}`): Match Action blocks for each game, First Team, "
           "stats, tables, Dev Teams, U21 and U18 fixtures and stats, History and Icon, for copying and pasting",
@@ -548,6 +572,19 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
               [{"issue_no": issue, "month_label": plan["month_label"],
                 "cover_img": win_path(config, "photos", "cover.jpg")}])
     season_short = f"{season[:4]}-{season[-1]}"  # 2026-2027 -> 2026-7, as the hand-kept file
+    league = roundup.league_games(offline["hfl_results"] if "hfl_results" in offline else load_json(HFL_RESULTS, {}),
+                                  plan["after"], plan["through"])
+    period = period_name(min([m["date"] for m in matches] + [g["date"] for g in league] + [plan["through"]]),
+                         plan["through"])
+    roundup_text = roundup.draft_roundup(table, league, period) if table and league else ""
+    if not roundup_text:
+        notes.append("No Highland League results saved for this period, so there's no round-up draft.")
+    openers = roundup.opener_lines(matches, period)
+    (pack / "text" / "roundup.txt").write_text(roundup_text + "\n", "utf-8")
+    (pack / "text" / "openers.txt").write_text("\n\n".join(openers) + "\n", "utf-8")
+    roundup_detail = {"text": roundup_text, "games": league, "table": table,
+                      "before": roundup.table_before(table, league) if table else [], "period": period}
+
     history_fields = ["match_date", "opponent", "side", "competition", "score", "venue", "scorers", "season",
                       "archive_url", "bna_search_url", "photo_img", "lineup_text", "subs_text", "manager",
                       "archive_note"]
@@ -561,7 +598,8 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     # The workbook is made last, from the pack as it now stands, so overrides show up in it too.
     workbook.build_workbook(str(pack / f"{season_short}_Fixtures.ods"), rows, players, table,
                             youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}),
-                            youth_stats, feature, icon_detail, match_action_games(pack))
+                            youth_stats, feature, icon_detail, match_action_games(pack), roundup_detail,
+                            openers)
 
     plan = {**plan, "fixtures": min(len(fixtures), MAX_FIXTURES), "players": min(len(players), MAX_PLAYERS),
             "table_title": title, "matches": len(matches), "history_feature": feature, "icon_detail": icon_detail, "workbook": f"{season_short}_Fixtures.ods"}
@@ -670,6 +708,16 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         highlights_note = f"Couldn't check YouTube for new highlights today ({type(exc).__name__}); saved ones are used."
         print(highlights_note)
+
+    # ...and the Highland League's results, for the round-up (the site only shows the current month)
+    results_store = load_json(HFL_RESULTS, {})
+    try:
+        added = roundup.merge_results(results_store, roundup.parse_fixtures(thebroch.fetch(roundup.FIXTURES_URL)))
+        print(f"Highland League results: {added} new, {len(results_store.get('games', []))} saved.")
+        if not args.dry_run:
+            HFL_RESULTS.write_text(json.dumps(results_store, indent=1) + "\n", "utf-8")
+    except Exception as exc:  # noqa: BLE001
+        print(f"Couldn't read the Highland League results today ({type(exc).__name__}).")
 
     for u in schedule.upcoming(rows, today):
         print(f"{u['month']}: last first-team match {u['last_match']}, build {u['build']}, publish {u['publish']}")

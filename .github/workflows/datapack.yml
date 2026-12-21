@@ -108,14 +108,14 @@ jobs:
             git push
           fi
 
-      - name: Save new highlights
+      - name: Save new highlights and league results
         if: always() && github.event.inputs.preview != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/highlights.json
+          git add data/highlights.json data/hfl_results.json
           if ! git diff --staged --quiet; then
-            git commit -m "Save new highlights"
+            git commit -m "Save new highlights and league results"
             git pull --rebase origin "${GITHUB_REF_NAME}" || true
             git push
           fi

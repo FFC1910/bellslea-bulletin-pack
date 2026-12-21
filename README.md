@@ -51,6 +51,23 @@ the site's wording differs from yours, add it to `workbook_competitions` in `con
 (for example `"Aberdeenshire Cup (2nd)": "Aberdeenshire Cup QF"`). The U21 and U18 tables
 are the ones Brochfax reads from your COMET Live screenshots.
 
+## Drafts: openers and the Highland League round-up
+
+Plain-rule drafts (no AI) for you to rewrite:
+
+- **Openers:** one sentence for the whole run ("December began with a comprehensive 4-0 win
+  over Rothes at Bellslea, followed by…") and one per game, at the top of the Match Action sheet
+  and in `text/openers.txt`. Late winners and equalisers (85th minute on) are called out, and so
+  are cup rounds and finals.
+- **Round-up:** a paragraph on the top of the table, Fraserburgh's record and position change,
+  the form side, big climbers and fallers, the biggest win, the highest-scoring game and the
+  bottom club. It's on the **Round-up** sheet with the table (and each club's position at the
+  start of the period) and the period's league results, and in `text/roundup.txt`.
+
+League results come from the Highland League site's Fixtures page, which only shows the
+current month, so every daily run saves them to `data/hfl_results.json`. The start-of-period
+table is worked out by taking the period's results off the current table.
+
 ## Shirt numbers
 
 The club site's line-ups often have numbering mistakes, so the pack takes line-ups and shirt

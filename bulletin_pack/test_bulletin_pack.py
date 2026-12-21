@@ -20,6 +20,7 @@ import factcheck  # noqa: E402
 import history  # noqa: E402
 import icon  # noqa: E402
 import lineups  # noqa: E402
+import roundup  # noqa: E402
 import report_issue  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
@@ -260,6 +261,56 @@ class Lineups(unittest.TestCase):
         finally:
             if old is not None:
                 os.environ["MATCHDAY_LINEUPS_TOKEN"] = old
+
+
+class Roundup(unittest.TestCase):
+    def setUp(self):
+        self.games = roundup.parse_fixtures((FIX / "hfl_fixtures_2026_12.html").read_text("utf-8"))
+        self.table = [{"pos": i + 1, "club": c, "p": p, "w": w, "d": d, "l": l, "gf": gf, "ga": ga, "gd": gf - ga, "pts": pts}
+                      for i, (c, p, w, d, l, gf, ga, pts) in enumerate([
+                          ("Brora Rangers FC", 20, 14, 6, 0, 69, 22, 48), ("Inverurie Loco Works FC", 21, 14, 5, 2, 49, 29, 47),
+                          ("Fraserburgh FC", 22, 13, 7, 2, 57, 22, 46), ("Rothes FC", 20, 1, 1, 18, 12, 76, 4)])]
+
+    def test_parse(self):
+        self.assertEqual(len(self.games), 29)
+        first = self.games[0]
+        self.assertEqual((first["date"], first["home"], first["hg"], first["ag"], first["away"]),
+                         ("2026-12-04", "Banks o' Dee", 0, 1, "Buckie Thistle"))
+        self.assertIn("R Davidson Highland League Cup", {g["competition"] for g in self.games})
+
+    def test_store_and_league_only(self):
+        store = {}
+        self.assertEqual(roundup.merge_results(store, self.games), 22)  # unplayed ones skipped
+        self.assertEqual(roundup.merge_results(store, self.games), 0)
+        league = roundup.league_games(store, "2026-11-30", "2026-12-31")
+        self.assertEqual(len(league), 19)
+
+    def test_table_before(self):
+        league = [g for g in self.games if g["competition"] == roundup.LEAGUE and g["hg"] is not None]
+        before = {r["club"]: r for r in roundup.table_before(self.table, league)}
+        self.assertEqual((before["Fraserburgh"]["p"], before["Fraserburgh"]["pts"]), (19, 37))
+
+    def test_draft(self):
+        store = {}
+        roundup.merge_results(store, self.games)
+        text = roundup.draft_roundup(self.table, roundup.league_games(store, "2026-11-30", "2026-12-31"), "December")
+        self.assertIn("Fraserburgh won all 3 of their league games in December, scoring 9 and conceding 2", text)
+        self.assertIn("Forres Mechanics 6-7 Inverurie Loco Works", text)
+
+    def test_openers(self):
+        row = next(r for r in nov_rows() if r["date"] == "2026-11-27")
+        final = build.match_record(row, page("match_20261127_formartine.html"), CONFIG)
+        row = next(r for r in nov_rows() if r["date"] == "2026-11-21")
+        away = build.match_record(row, page("match_20261121_invergordon.html"), CONFIG)
+        self.assertEqual(roundup.describe(away), "a comprehensive 7-0 win over Invergordon away from home")
+        self.assertEqual(roundup.describe(final),
+                         "lifting the Aberdeenshire Cup with a 2-1 win over Formartine United in the final at The Haughs")
+        lines = roundup.opener_lines([away, final], "November")
+        self.assertTrue(lines[0].startswith("November began with a comprehensive 7-0 win over Invergordon"))
+
+    def test_period(self):
+        self.assertEqual(build.period_name("2026-12-04", "2026-12-19"), "December")
+        self.assertEqual(build.period_name("2026-12-04", "2027-01-30"), "December and January")
 
 
 class External(unittest.TestCase):
