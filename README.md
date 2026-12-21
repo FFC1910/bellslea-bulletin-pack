@@ -83,6 +83,11 @@ Note on narrower access: with the `drive.file` scope rclone can only see folders
 itself, so it couldn't find your existing `2026-27 Broch` folder. Use the normal `drive`
 scope, or test `drive.file` with a folder rclone creates first.
 
+## Skipping a month
+
+Add the month to `skip_months` in `data/state.json` (for example `"2026-12"`). No pack is
+built for it, and its games go into the next pack instead.
+
 ## State
 
 `data/state.json` records each pack built (issue number, the games it covers, build and

@@ -11,5 +11,9 @@
       "seed": true
     }
   ],
-  "note": "Issue 35 was made by hand; it is here only so issue 36 knows where to start."
+  "note": "Issue 35 was made by hand; it is here only so issue 36 knows where to start.",
+  "skip_months": [
+    "2026-12"
+  ],
+  "skip_note": "Months listed here get no issue of their own; their games go into the next pack."
 }

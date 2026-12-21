@@ -400,6 +400,9 @@ def plan_for(rows: list[dict[str, Any]], state: dict[str, Any], today: date, *, 
     if due is None:
         return None
     year, month, last = due
+    if f"{year}-{month:02d}" in state.get("skip_months", []) and not force:
+        print(f"{year}-{month:02d} is in skip_months; its games go into the next pack.")
+        return None
     latest = max(issues, key=lambda i: i["issue"]) if issues else None
     if latest and latest["through"] >= last.isoformat():
         print(f"Issue {latest['issue']} already covers up to {latest['through']}; nothing new to build.")
