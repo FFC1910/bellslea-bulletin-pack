@@ -28,6 +28,7 @@ import factcheck  # noqa: E402
 import schedule  # noqa: E402
 import style  # noqa: E402
 import thebroch  # noqa: E402
+import workbook  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config.json"
@@ -255,6 +256,8 @@ def checklist(issue: int, plan: dict[str, Any], matches: list[dict[str, Any]], e
         L.append(f"- Club site: {m['url']}")
         L.append("")
     L += ["## Other pages", "",
+          f"- [x] Fixtures workbook (`{plan['workbook']}`): First Team, stats, tables, Dev Teams and "
+          "line-ups, laid out like your hand-kept file for copying and pasting",
           f"- [x] For the Record (`record.csv`): {plan['fixtures']} fixtures, {plan['players']} players, "
           f"league table as of {style.long_date(date.fromisoformat(plan['built']))}",
           f"- [x] Highland League round-up table (`league_table.csv`): {plan['table_title']}",
@@ -319,6 +322,14 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
         table = []
         notes.append(f"Couldn't read the Highland League table ({str(exc)[:150]}).")
 
+    youth: dict[str, list[dict[str, Any]]] = {}
+    for key in ("u21", "u18"):
+        try:
+            youth[key] = offline[key] if key in offline else external.brochfax_table(key)
+        except Exception as exc:  # noqa: BLE001
+            youth[key] = []
+            notes.append(f"Couldn't read the {key.upper()} table from Brochfax ({str(exc)[:150]}).")
+
     match_rows, extras = [], []
     for n, m in enumerate(matches, 1):
         d = date.fromisoformat(m["date"])
@@ -347,13 +358,16 @@ def build(plan: dict[str, Any], rows: list[dict[str, Any]], config: dict[str, An
     write_csv(pack / "issue.csv", ["issue_no", "month_label", "cover_img"],
               [{"issue_no": issue, "month_label": plan["month_label"],
                 "cover_img": win_path(config, "photos", "cover.jpg")}])
+    season_short = f"{season[:4]}-{season[-1]}"  # 2026-2027 -> 2026-7, as the hand-kept file
+    workbook.build_workbook(str(pack / f"{season_short}_Fixtures.ods"), rows, players, table,
+                            youth["u21"], youth["u18"], matches, config.get("workbook_competitions", {}))
     if STATIC.exists():
         for f in STATIC.glob("*.csv"):
             shutil.copy2(f, pack / "static" / f.name)
     overrides = apply_overrides(pack, issue)
 
     plan = {**plan, "fixtures": min(len(fixtures), MAX_FIXTURES), "players": min(len(players), MAX_PLAYERS),
-            "table_title": title, "matches": len(matches)}
+            "table_title": title, "matches": len(matches), "workbook": f"{season_short}_Fixtures.ods"}
     if len(fixtures) > MAX_FIXTURES:
         notes.append(f"{len(fixtures)} fixtures this season; only the first {MAX_FIXTURES} fit the record page.")
     if len(players) > MAX_PLAYERS:

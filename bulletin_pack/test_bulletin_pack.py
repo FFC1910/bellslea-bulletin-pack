@@ -180,6 +180,7 @@ class Pack(unittest.TestCase):
             "videos": [], "articles": None,
             "players": thebroch.merge_season_stats([["Barbour", "Scott", "24", "6", "30"]],
                                                    [["Barbour", "Scott", "14"], ["Sopel", "Aidan", "1"]]),
+            "u21": [], "u18": [],
             "table": [{"pos": 1, "club": "Fraserburgh FC", "p": 1, "w": 1, "d": 0, "l": 0, "gf": 2, "ga": 0,
                        "gd": 2, "pts": 3}],
         }
@@ -201,6 +202,16 @@ class Pack(unittest.TestCase):
             self.assertEqual((rec["pl2_name"], rec["pl2_apps"], rec["pl2_goals"]), ("Aidan Sopel", "0", "1"))
             self.assertIn("Report missing", res["checklist"])
             self.assertTrue(Path(res["zip"]).exists())
+            self.assertTrue((pack / "2026-7_Fixtures.ods").exists())
+
+    def test_workbook_competitions(self):
+        import workbook
+        self.assertEqual(workbook.short_competition("Aberdeenshire Cup (1st Round)", {}), "Aberdeenshire Cup R1")
+        self.assertEqual(workbook.short_competition("Aberdeenshire Cup (Semi-Final)", {}), "Aberdeenshire Cup SF")
+        self.assertEqual(workbook.short_competition("Highland League Cup (Preliminary)", {}), "Highland League Cup Prelim")
+        self.assertEqual(workbook.short_competition("KDM Evolution Trophy (League Stage)", {}), "KDM Evolution Trophy")
+        self.assertEqual(workbook.short_competition("Aberdeenshire Cup (2nd)", {"Aberdeenshire Cup (2nd)": "Aberdeenshire Cup QF"}),
+                         "Aberdeenshire Cup QF")
 
 
 if __name__ == "__main__":

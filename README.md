@@ -27,6 +27,7 @@ On build day you get:
 | `match.csv` | one row per first-team game: score block, competition, date, standfirst, Broch line-up (11 + up to 9 subs), goals (up to 10), photo paths, highlights link |
 | `record.csv` | For the Record: the season's fixtures and results (up to 60), league table (18), appearances and goals (up to 45) |
 | `league_table.csv` | round-up table, titled "LEAGUE TABLE: BEGINNING OF &lt;MONTH&gt;" |
+| `2026-7_Fixtures.ods` | the fixtures workbook you used to keep by hand, filled in: First Team (day, date, opponent, H/A/N, competition, score), First Team stats, Tables (Highland League, U21, U18), Dev Teams and Line-ups, ready to copy and paste |
 | `issue.csv` | issue number and month label (cover lines come later) |
 | `text/match_<n>_report.txt` | your checked report for each game |
 | `photos/` | empty: you save `match_<n>_1.jpg` … `_4.jpg` here by hand |
@@ -43,6 +44,11 @@ Image columns hold absolute Windows paths inside
   the season. These count competitive games only, as the magazine does.
 - **League table:** highlandfootballleague.com, as Brochfax.
 - **Highlights:** the club YouTube channel's feed, matched by opponent and date.
+
+Short competition names in the workbook (R1, QF, SF, Final) come from the club site; where
+the site's wording differs from yours, add it to `workbook_competitions` in `config.json`
+(for example `"Aberdeenshire Cup (2nd)": "Aberdeenshire Cup QF"`). The U21 and U18 tables
+are the ones Brochfax reads from your COMET Live screenshots.
 
 ## Match reports
 

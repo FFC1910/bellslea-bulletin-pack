@@ -137,3 +137,14 @@ def match_links(m: dict[str, Any], articles: list[dict[str, str]] | None) -> dic
         "pj_found": pj_matches(articles, d, m["opponent"]) if articles is not None else None,
         "pj_search": pj_search_url(m["opponent"]),
     }
+
+
+# ----- Under 21 / Under 18 tables kept by Brochfax -----------------------------------
+BROCHFAX_TABLE = "https://raw.githubusercontent.com/FFC1910/weekly-ceefax-review/main/data/{}_table.json"
+
+
+def brochfax_table(key: str) -> list[dict[str, Any]]:
+    """The U21 or U18 table Brochfax reads from your COMET Live screenshots."""
+    resp = requests.get(BROCHFAX_TABLE.format(key), timeout=30)
+    resp.raise_for_status()
+    return resp.json()["rows"]

@@ -1,0 +1,182 @@
+"""The fixtures workbook, laid out like the hand-kept 2026-7_Fixtures.ods, for copying and pasting.
+
+Sheets:
+  First Team        day, date, opponent, H/A/N, competition, score ("-" if not played)
+  First Team stats  player, starts, subs, total apps, goals (blank if none)
+  Tables            Highland League from row 1, Under 21 from row 22, Under 18 from row 34 (or lower)
+  Dev Teams         Under 21 and Under 18 games under month headings
+  Line-ups          each game in the pack: "1 Rodrigo Vitols" lines, subs, and "15’ Logan Watt" goals
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any
+
+from odf.number import DateStyle, Day, Month, Text as NText, Year
+from odf.opendocument import OpenDocumentSpreadsheet
+from odf.style import Style, TableCellProperties, TableColumnProperties, TextProperties
+from odf.table import Table, TableCell, TableColumn, TableRow
+from odf.text import P
+
+import style
+
+ROUNDS = {"1st round": "R1", "2nd round": "R2", "3rd round": "R3", "4th round": "R4", "5th round": "R5",
+          "1st": "R1", "2nd": "R2", "3rd": "R3", "4th": "R4", "preliminary": "Prelim",
+          "quarter-final": "QF", "quarter final": "QF", "semi-final": "SF", "semi final": "SF",
+          "final": "Final", "league stage": ""}
+SKIP = {"P-P", "A-A", "VOID"}
+
+
+def short_competition(raw: str, names: dict[str, str]) -> str:
+    """'Aberdeenshire Cup (1st Round)' -> 'Aberdeenshire Cup R1', as in the workbook."""
+    if raw in names:
+        return names[raw]
+    m = re.match(r"^(.*?)\s*\((.*?)\)\s*$", raw)
+    if not m:
+        return raw
+    base, stage = m.group(1), m.group(2).strip().lower()
+    short = ROUNDS.get(stage, m.group(2))
+    return f"{base} {short}".strip()
+
+
+def dev_competition(row: dict[str, Any], names: dict[str, str]) -> str:
+    prefix = "U21" if row["team"] == "Under 21s" else "U18"
+    comp = short_competition(row["competition"], names)
+    comp = comp.replace("SFA Youth Scottish Cup", "SFA Scottish Cup")
+    return f"{prefix} {comp}"
+
+
+def score_text(row: dict[str, Any], unplayed: str) -> str:
+    if row.get("ffc") is None:
+        return unplayed
+    extra = " ".join(re.findall(r"\([^)]*\)", row.get("score_text", "")))
+    return f"{row['ffc']}-{row['opp']}" + (f" {extra}" if extra else "")
+
+
+class Book:
+    def __init__(self) -> None:
+        self.doc = OpenDocumentSpreadsheet()
+        ds = DateStyle(name="ddmmyy")
+        ds.addElement(Day(style="long"))
+        ds.addElement(NText(text="/"))
+        ds.addElement(Month(style="long"))
+        ds.addElement(NText(text="/"))
+        ds.addElement(Year())
+        self.doc.automaticstyles.addElement(ds)
+        self.date_style = Style(name="datecell", family="table-cell", datastylename="ddmmyy")
+        self.doc.automaticstyles.addElement(self.date_style)
+        self.bold = Style(name="bold", family="table-cell")
+        self.bold.addElement(TextProperties(fontweight="bold"))
+        self.bold.addElement(TableCellProperties())
+        self.doc.automaticstyles.addElement(self.bold)
+        self.cols: dict[str, Style] = {}
+
+    def col_style(self, width_cm: float) -> Style:
+        key = f"col{int(width_cm * 10)}"
+        if key not in self.cols:
+            s = Style(name=key, family="table-column")
+            s.addElement(TableColumnProperties(columnwidth=f"{width_cm}cm"))
+            self.doc.automaticstyles.addElement(s)
+            self.cols[key] = s
+        return self.cols[key]
+
+    def sheet(self, name: str, rows: list[list[Any]], widths: list[float], bold_rows: set[int] | None = None) -> None:
+        t = Table(name=name)
+        for w in widths:
+            t.addElement(TableColumn(stylename=self.col_style(w)))
+        for i, row in enumerate(rows):
+            tr = TableRow()
+            for v in row:
+                tr.addElement(self.cell(v, bold=bool(bold_rows and i in bold_rows)))
+            t.addElement(tr)
+        self.doc.spreadsheet.addElement(t)
+
+    def cell(self, v: Any, bold: bool = False) -> TableCell:
+        kw = {"stylename": self.bold} if bold else {}
+        if v is None or v == "":
+            return TableCell(**kw)
+        if isinstance(v, date):
+            c = TableCell(valuetype="date", datevalue=v.isoformat(), stylename=self.date_style)
+            c.addElement(P(text=f"{v:%d/%m/%y}"))
+            return c
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            c = TableCell(valuetype="float", value=v, **kw)
+            c.addElement(P(text=str(v)))
+            return c
+        c = TableCell(valuetype="string", **kw)
+        c.addElement(P(text=str(v)))
+        return c
+
+    def save(self, path: str) -> None:
+        self.doc.save(path)
+
+
+def table_block(title: str, rows: list[dict[str, Any]], first_header: str = "") -> list[list[Any]]:
+    out: list[list[Any]] = [[first_header, title, "P", "W", "D", "L", "GD", "Pts"]]
+    for r in rows:
+        out.append([r["pos"], style.club_name(r["club"]), r["p"], r["w"], r["d"], r["l"], r["gd"], r["pts"]])
+    return out
+
+
+def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str, Any]],
+                   hfl: list[dict[str, Any]], u21: list[dict[str, Any]], u18: list[dict[str, Any]],
+                   matches: list[dict[str, Any]], names: dict[str, str]) -> None:
+    book = Book()
+
+    # First Team: same columns as the hand-kept sheet, starting on row 3
+    ft: list[list[Any]] = [[], []]
+    for r in rows:
+        if r["team"] != "First Team" or r.get("status") in SKIP:
+            continue
+        d = date.fromisoformat(r["date"])
+        ft.append([f"{d:%a}", d, r["opponent"], r["side"], short_competition(r["competition"], names),
+                   score_text(r, "-")])
+    book.sheet("First Team", ft, [1.2, 2.0, 4.6, 0.8, 5.6, 2.4])
+
+    stats: list[list[Any]] = [["Player", "Start", "Sub", "Total apps", "Goals"]]
+    for p in players:
+        stats.append([p["name"], p["start"], p["sub"], p["apps"], p["goals"] or ""])
+    book.sheet("First Team stats", stats, [4.4, 1.4, 1.4, 2.0, 1.4], bold_rows={0})
+
+    # Tables: Highland League at row 1, Under 21 from row 22 and Under 18 from row 34 as in the
+    # hand-kept file, moved down if a table above is longer, always with a blank row between
+    tables = table_block("", hfl)
+    heads = {0}
+    for title, rows_, at in (("Under 21", u21, 21), ("Under 18", u18, 33)):
+        tables += [[]] * max(at - len(tables), 1)
+        heads.add(len(tables))
+        tables += table_block(title, rows_, "Pos")
+    book.sheet("Tables", tables, [1.0, 4.6, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2], bold_rows=heads)
+
+    dev: list[list[Any]] = []
+    heads = set()
+    month = None
+    for r in rows:
+        if r["team"] not in ("Under 21s", "Under 18s") or r.get("status") in SKIP:
+            continue
+        d = date.fromisoformat(r["date"])
+        if (d.year, d.month) != month:
+            month = (d.year, d.month)
+            heads.add(len(dev))
+            dev.append([f"{d:%B}"])
+        dev.append([f"{d:%a} {style.ordinal(d.day)}", r["opponent"], r["side"], dev_competition(r, names),
+                    score_text(r, "")])
+    book.sheet("Dev Teams", dev, [2.2, 4.6, 0.8, 6.0, 3.0], bold_rows=heads)
+
+    lu: list[list[Any]] = []
+    heads = set()
+    for n, m in enumerate(matches, 1):
+        d = date.fromisoformat(m["date"])
+        heads.add(len(lu))
+        lu.append([f"{n}. {style.club_name(m['home_team'])} {m['home_score']}-{m['away_score']} "
+                   f"{style.club_name(m['away_team'])}, {style.long_date(d)}"])
+        lu += [[f"{p['no']} {p['name']}"] for p in m["starters"]]
+        lu.append(["Subs"])
+        lu += [[f"{p['no']} {p['name']}"] for p in m["subs"]]
+        if m["goals"]:
+            lu.append(["Goals"])
+            lu += [[f"{g['minute']}’ {g['name']}" if g["minute"] else g["name"]] for g in m["goals"]]
+        lu.append([])
+    book.sheet("Line-ups", lu, [9.0], bold_rows=heads)
+    book.save(path)
