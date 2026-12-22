@@ -2,3 +2,6 @@ output/
 __pycache__/
 *.pyc
 body.md
+
+# Stem is a paid font: it comes from Drive at run time and never goes in this public repo
+static/fonts/

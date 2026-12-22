@@ -488,3 +488,16 @@ class Pack(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatsPageTests(unittest.TestCase):
+    def test_due_only_on_monday_after_a_played_first_team_game(self):
+        from bulletin_pack import stats_page
+        rows = [{"team": "First Team", "date": "2026-12-19", "ffc": 2, "opp": 1, "status": ""},
+                {"team": "Under 21s", "date": "2027-01-02", "ffc": 1, "opp": 0, "status": ""},
+                {"team": "First Team", "date": "2027-01-09", "ffc": None, "opp": None, "status": ""}]
+        self.assertEqual(len(stats_page.due(rows, date(2026, 12, 21))), 1)   # Monday after Keith
+        self.assertEqual(stats_page.due(rows, date(2026, 12, 22)), [])       # Tuesday
+        self.assertEqual(stats_page.due(rows, date(2026, 12, 28)), [])       # no game that week
+        self.assertEqual(stats_page.due(rows, date(2027, 1, 4)), [])         # only a U21 game
+        self.assertEqual(stats_page.due(rows, date(2027, 1, 11)), [])        # game not played yet

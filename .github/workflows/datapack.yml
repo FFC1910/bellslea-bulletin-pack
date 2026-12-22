@@ -47,6 +47,11 @@ on:
         type: boolean
         required: false
         default: false
+      stats_page:
+        description: 'Make and email the For the Record stats page now (it goes by itself on the Monday after a first-team match)'
+        type: boolean
+        required: false
+        default: false
       preview:
         description: 'Preview only: build the latest month and keep it as a download (no issue, release, Drive copy or state change)'
         type: boolean
@@ -215,4 +220,38 @@ jobs:
         with:
           name: bulletin-${{ steps.build.outputs.issue }}-datapack${{ github.event.inputs.preview == 'true' && '-preview' || '' }}
           path: output/bulletin-*-datapack/
+          retention-days: 30
+
+      # The For the Record page (fixtures and results, league table, goals and appearances), emailed
+      # on the Monday after each first-team match. It runs whatever happened above.
+      - name: For the Record page
+        if: always() && github.event.inputs.check_drive != 'true' && (github.event_name == 'schedule' || github.event.inputs.stats_page == 'true')
+        id: stats_page
+        env:
+          DRIVE_DIR: ${{ vars.DRIVE_DATAPACK_DIR || 'gdrive:2026-27 Broch/Bellslea Bulletin 2026-27' }}
+          INPUT_FORCE: ${{ github.event.inputs.stats_page }}
+          INPUT_DATE: ${{ github.event.inputs.date }}
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_SERVER: ${{ vars.MAIL_SERVER }}
+          MAIL_PORT: ${{ vars.MAIL_PORT }}
+        run: |
+          # Stem isn't kept in this public repo: it comes from the "fonts" folder on Drive
+          if [ "$HAS_RCLONE" = "true" ]; then
+            rclone copy "$DRIVE_DIR/fonts" static/fonts --include "*.{otf,ttf,OTF,TTF}" 2>/dev/null || true
+          fi
+          ls static/fonts 2>/dev/null || echo "No Stem font on Drive; using Inter."
+          ls /usr/share/fonts/opentype/inter >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq fonts-inter >/dev/null)
+          ARGS="--email"
+          if [ "$INPUT_FORCE" = "true" ]; then ARGS="$ARGS --force"; fi
+          if [ -n "$INPUT_DATE" ]; then ARGS="$ARGS --date $INPUT_DATE"; fi
+          python bulletin_pack/stats_page.py $ARGS
+
+      - name: Keep the For the Record page as a workflow artifact
+        if: always() && steps.stats_page.outputs.made == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: for-the-record
+          path: output/stats_page/
           retention-days: 30

@@ -218,3 +218,19 @@ pip install -r requirements.txt
 python bulletin_pack/build.py --date 2026-12-21 --dry-run   # build as if it were that day
 python -m unittest discover -s bulletin_pack -p 'test_*.py'
 ```
+
+## For the Record page (emailed weekly)
+
+On the Monday after any week with a first-team game, the daily run fills in the For the Record
+template (`static/for_the_record.png`) with the season's fixtures and results, the Highland League
+table (Fraserburgh in red) and goals and appearances, and emails it as a PDF and a PNG.
+To make and send one now, run the workflow with **stats_page** ticked.
+
+Email uses three repository secrets: `MAIL_USERNAME` (the Gmail address it sends from),
+`MAIL_PASSWORD` (a Gmail *app password* for that address, not its normal password) and `MAIL_TO`
+(who gets it; commas for more than one). For another mail provider, set the `MAIL_SERVER` and
+`MAIL_PORT` repository variables (SSL, port 465 by default).
+
+Stem is a paid font, so it isn't in this public repo: put the Stem .otf/.ttf files in a `fonts`
+folder inside the Bulletin's Google Drive folder and the run copies them in. Without them the page
+is drawn in Inter.
