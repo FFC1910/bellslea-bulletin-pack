@@ -323,7 +323,10 @@ def main(argv: list[str] | None = None) -> int:
     played = [r for r in schedule.first_team(rows) if r.get("ffc") is not None]
     last = max(played, key=lambda r: r["date"]) if played else None
     upto = (f"{last['opponent']} ({last['side']}) {last['ffc']}-{last['opp']}" if last else "no results yet")
-    result = nxt
+    subject = config.get("email_subject", "For the Record – programme v {opponent} on {date}").format(
+        opponent=games[0]["opponent"] if games else "",
+        date=style.long_date(date.fromisoformat(games[0]["date"])) if games else "",
+        short_date=f"{date.fromisoformat(games[0]['date']):%d/%m/%y}" if games else "")
     body = [f"The For the Record pages for the programme v {nxt}.",
             f"Up to date after {upto}.", "",
             f"First team: {len(fixture_lines(rows, {}))} fixtures and results, {len(table)} clubs in the table, "
@@ -339,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     print("\n".join(body))
     set_output(made="true")
     if args.email:
-        status = send(f"For the Record – programme v {result}", "\n".join(body) + "\n", files)
+        status = send(subject, "\n".join(body) + "\n", files)
         print(status)
         if status.startswith("not emailed"):
             print(f"::warning::For the Record page {status}.")

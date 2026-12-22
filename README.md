@@ -237,6 +237,9 @@ and names come from the export, so when a player joins or leaves the email lists
 out; send a new export of the spread and replace `static/sponsors_spread.png` (the card positions
 are in `bulletin_pack/sponsor_spread.py`).
 
+The email's subject is `email_subject` in `config.json`. It can use `{opponent}`, `{date}`
+(Saturday 9th January) and `{short_date}` (09/01/27).
+
 To make and send them now, run the workflow with **stats_page** ticked.
 
 Email uses three repository secrets: `MAIL_USERNAME` (the Gmail address it sends from),

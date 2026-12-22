@@ -26,5 +26,6 @@
     "PREVIEWS",
     "SEASON SPOTLIGHT"
   ],
-  "sponsors_json_url": "https://raw.githubusercontent.com/FFC1910/broch-squad-sponsors/main/output/sponsors.json"
+  "sponsors_json_url": "https://raw.githubusercontent.com/FFC1910/broch-squad-sponsors/main/output/sponsors.json",
+  "email_subject": "For the Record – programme v {opponent} on {date}"
 }
