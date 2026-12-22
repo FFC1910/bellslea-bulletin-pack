@@ -19,6 +19,8 @@ TEMPLATE = ROOT / "static" / "sponsors_spread.png"
 FONT = ROOT / "static" / "montserrat" / "Montserrat-ExtraBold.ttf"
 SPONSORS_JSON = "https://raw.githubusercontent.com/FFC1910/broch-squad-sponsors/main/output/sponsors.json"
 PANEL = (10, 10, 10)
+# the magazine name and page numbers under the footer rule, cleared so the spread can be used anywhere
+FOOTER_TEXT = [(100, 3815, 540, 3870), (5160, 3815, 5590, 3870)]
 WHITE = (255, 255, 255)
 
 # Player cards, in page order: the top-left corner of each card's red AWAY label
@@ -89,6 +91,8 @@ def render(data: dict[str, Any], out_dir: Path) -> tuple[Path, list[str]]:
     """Returns the spread and notes on any squad differences between the data and the cards."""
     im = Image.open(TEMPLATE).convert("RGB")
     d = ImageDraw.Draw(im)
+    for box in FOOTER_TEXT:
+        d.rectangle(box, fill=WHITE)
     notes: list[str] = []
     players = {key(p["name"]): p for p in data.get("players", [])}
     staff = {key(p["name"]): p for p in data.get("staff", [])}
