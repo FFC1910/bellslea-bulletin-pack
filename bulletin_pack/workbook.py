@@ -64,6 +64,7 @@ def score_text(row: dict[str, Any], unplayed: str) -> str:
 
 FONT = "Stem"  # the magazine's font
 FIXTURE_ALIGN = "lllclc"  # day, date, opponent, H/A (centred), competition, score (centred)
+RED = "#ff0000"           # Fraserburgh's row in the league tables, as printed
 STATS_ALIGN = "lcccc"     # player, then starts, subs, total and goals centred
 
 
@@ -100,11 +101,12 @@ class Book:
             self.cols[key] = s
         return self.cols[key]
 
-    def style(self, align: str = "l", bold: bool = False, lined: bool = False, is_date: bool = False) -> Style:
-        key = (align, bold, lined, is_date)
+    def style(self, align: str = "l", bold: bool = False, lined: bool = False, is_date: bool = False,
+              red: bool = False) -> Style:
+        key = (align, bold, lined, is_date, red)
         if key not in self.cell_styles:
             kw = {"datastylename": "ddmmyy"} if is_date else {}
-            st = Style(name=f"ce_{align}{'b' if bold else ''}{'l' if lined else ''}{'d' if is_date else ''}",
+            st = Style(name=f"ce_{align}{'b' if bold else ''}{'l' if lined else ''}{'d' if is_date else ''}{'r' if red else ''}",
                        family="table-cell", parentstylename="Default", **kw)
             props = {"verticalalign": "middle"}
             if lined:
@@ -113,12 +115,14 @@ class Book:
             st.addElement(ParagraphProperties(textalign="center" if align == "c" else "start"))
             if bold:
                 st.addElement(TextProperties(fontweight="bold", fontweightasian="bold", fontweightcomplex="bold"))
+            if red:
+                st.addElement(TextProperties(color=RED))
             self.doc.automaticstyles.addElement(st)
             self.cell_styles[key] = st
         return self.cell_styles[key]
 
     def sheet(self, name: str, rows: list[list[Any]], widths: list[float], bold_rows: set[int] | None = None,
-              align: str = "", lined: bool = False) -> None:
+              align: str = "", lined: bool = False, red_rows: set[int] | None = None) -> None:
         """`align` gives each column 'l' (left) or 'c' (centred); `lined` puts the dotted line under
         every row that has something in it, across the full width of the sheet's columns."""
         t = Table(name=name)
@@ -131,7 +135,8 @@ class Book:
             for j, v in enumerate(cells):
                 col_align = align[j] if j < len(align) else "l"
                 tr.addElement(self.cell(v, self.style(col_align, bool(bold_rows and i in bold_rows),
-                                                      lined and filled, isinstance(v, date))))
+                                                      lined and filled, isinstance(v, date),
+                                                      bool(red_rows and i in red_rows))))
             t.addElement(tr)
         self.doc.spreadsheet.addElement(t)
 
@@ -243,8 +248,9 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
         tables += [[]] * max(at - len(tables), 1)
         heads.add(len(tables))
         tables += table_block(title, rows_, "Pos")
+    ours = {i for i, r in enumerate(tables) if len(r) > 1 and str(r[1]).strip().lower() == "fraserburgh"}
     book.sheet("Tables", tables, [1.0, 4.6, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2], bold_rows=heads, align="clcccccc",
-               lined=True)
+               lined=True, red_rows=ours)
 
     dev: list[list[Any]] = []
     heads = set()
