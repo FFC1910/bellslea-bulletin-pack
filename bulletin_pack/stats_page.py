@@ -323,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     played = [r for r in schedule.first_team(rows) if r.get("ffc") is not None]
     last = max(played, key=lambda r: r["date"]) if played else None
     upto = (f"{last['opponent']} ({last['side']}) {last['ffc']}-{last['opp']}" if last else "no results yet")
-    subject = config.get("email_subject", "For the Record – programme v {opponent} on {date}").format(
+    subject = config.get("email_subject", "Programme pages – Fraserburgh v {opponent} ({short_date})").format(
         opponent=games[0]["opponent"] if games else "",
         date=style.long_date(date.fromisoformat(games[0]["date"])) if games else "",
         short_date=f"{date.fromisoformat(games[0]['date']):%d/%m/%y}" if games else "")
