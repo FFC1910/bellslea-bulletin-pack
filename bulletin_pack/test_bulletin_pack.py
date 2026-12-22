@@ -505,3 +505,21 @@ class StatsPageTests(unittest.TestCase):
         # a Monday home game is covered the Monday before
         self.assertEqual([r["date"] for r in stats_page.due(rows, date(2027, 1, 25))], ["2027-02-01"])
         self.assertEqual(stats_page.due(rows, date(2027, 2, 1)), [])
+
+
+class SponsorSpreadTests(unittest.TestCase):
+    def test_caps_keeps_mc(self):
+        from bulletin_pack import sponsor_spread
+        self.assertEqual(sponsor_spread.caps("Mike McLean"), "MIKE McLEAN")
+        self.assertEqual(sponsor_spread.caps("L&H Car Transporters"), "L&H CAR TRANSPORTERS")
+
+    def test_squad_differences_are_listed(self):
+        import tempfile
+        from bulletin_pack import sponsor_spread
+        data = {"players": [{"name": p, "home": None, "away": None} for p, _, _ in sponsor_spread.PLAYER_CARDS
+                            if p != "Will Sim"] + [{"name": "New Signing", "home": None, "away": None}],
+                "staff": [{"name": s[0], "sponsor": None} for s in sponsor_spread.STAFF_CARDS]}
+        with tempfile.TemporaryDirectory() as tmp:
+            _, notes = sponsor_spread.render(data, Path(tmp))
+        self.assertTrue(any("Will Sim" in n and "isn't in the sponsors list" in n for n in notes))
+        self.assertTrue(any("New Signing" in n and "no card" in n for n in notes))

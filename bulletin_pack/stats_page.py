@@ -305,16 +305,16 @@ def main(argv: list[str] | None = None) -> int:
         files += [ypng.with_suffix(".pdf"), ypng]
     except Exception as exc:  # noqa: BLE001  (the first-team page still goes)
         youth_note = f"The U21/U18 page couldn't be made this time ({type(exc).__name__}: {str(exc)[:120]})."
-    # the latest player and staff sponsors graphic, from the broch-squad-sponsors repo
-    sponsor_note = ""
+    # the Player & Staff Sponsors spread, re-lettered from the latest sponsors list
+    sponsor_note, spread_notes = "", []
     try:
-        resp = thebroch.requests.get(config["sponsors_graphic_url"], timeout=60)
+        from bulletin_pack import sponsor_spread
+        resp = thebroch.requests.get(config["sponsors_json_url"], timeout=60)
         resp.raise_for_status()
-        sp_png = OUT / "Squad Sponsors.png"
-        sp_png.write_bytes(resp.content)
-        files.append(sp_png)
+        spng, spread_notes = sponsor_spread.render(resp.json(), OUT)
+        files += [spng.with_suffix(".pdf"), spng]
     except Exception as exc:  # noqa: BLE001
-        sponsor_note = f"The squad sponsors graphic couldn't be fetched this time ({type(exc).__name__})."
+        sponsor_note = f"The sponsors spread couldn't be made this time ({type(exc).__name__}: {str(exc)[:120]})."
     if not games:  # --force with no home game coming: name the next one, if any
         games = [r for r in schedule.first_team(rows) if r["side"] == "H" and r.get("ffc") is None
                  and date.fromisoformat(r["date"]) > today][:1]
@@ -330,7 +330,9 @@ def main(argv: list[str] | None = None) -> int:
             f"{len(players)} players in goals & appearances.",
             "U21 & U18 Record: both sides' fixtures and results, league tables and player stats."
             if not youth_note else youth_note,
-            "Squad Sponsors: the latest player and staff sponsors graphic." if not sponsor_note else sponsor_note]
+            "Player & Staff Sponsors: the spread with the latest sponsors." if not sponsor_note else sponsor_note]
+    if spread_notes:
+        body += ["", "Sponsors spread – squad changes to sort in Affinity:"] + [f"- {n}" for n in spread_notes]
     if not stem:
         body += ["", "Stem wasn't found, so these are drawn in Inter. Put the Stem font files in the "
                      "'fonts' folder of the Bulletin's Google Drive folder and later ones will use it."]

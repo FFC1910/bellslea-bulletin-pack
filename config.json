@@ -26,5 +26,5 @@
     "PREVIEWS",
     "SEASON SPOTLIGHT"
   ],
-  "sponsors_graphic_url": "https://raw.githubusercontent.com/FFC1910/broch-squad-sponsors/main/output/squad-sponsors.png"
+  "sponsors_json_url": "https://raw.githubusercontent.com/FFC1910/broch-squad-sponsors/main/output/sponsors.json"
 }

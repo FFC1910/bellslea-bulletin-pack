@@ -230,8 +230,12 @@ the daily run fills in two pages and emails them as PDFs and PNGs:
   right, each with fixtures and results, the league table and player stats. Every section keeps
   its own box whatever its length, stretched or squashed vertically to fill it (the lettering keeps its width).
 
-The same email carries the latest player and staff sponsors graphic, taken from
-FFC1910/broch-squad-sponsors (`output/squad-sponsors.png`).
+The same email carries the **Player & Staff Sponsors** spread (pages 40-41): the last Affinity
+export (`static/sponsors_spread.png`) with every sponsor panel re-lettered from the sponsors list
+in FFC1910/broch-squad-sponsors (`output/sponsors.json`), Montserrat ExtraBold capitals. Photos
+and names come from the export, so when a player joins or leaves the email lists the cards to sort
+out; send a new export of the spread and replace `static/sponsors_spread.png` (the card positions
+are in `bulletin_pack/sponsor_spread.py`).
 
 To make and send them now, run the workflow with **stats_page** ticked.
 
