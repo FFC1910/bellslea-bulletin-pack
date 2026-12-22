@@ -94,10 +94,11 @@ class Grid:
     """Rows of cells in a box: cols are (share of the width, 'l' or 'c')."""
 
     def __init__(self, draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], cols: list[tuple[float, str]],
-                 rows: int, fonts: dict[str, str], size: int = 0) -> None:
-        self.d, self.box, self.n = draw, box, rows
+                 rows: int, fonts: dict[str, str], size: int = 0, stretch: bool = False,
+                 image: Image.Image | None = None) -> None:
+        self.d, self.box, self.n, self.im = draw, box, rows, image
         x0, y0, x1, y1 = box
-        self.h = min((y1 - y0) / max(rows, 1), PT * 1.75)
+        self.h = (y1 - y0) / max(rows, 1) if stretch else min((y1 - y0) / max(rows, 1), PT * 1.75)
         size = size or row_size(box, rows)
         self.font = ImageFont.truetype(fonts["regular"], size)
         self.bold = ImageFont.truetype(fonts["bold"], size)
@@ -118,7 +119,16 @@ class Grid:
             if not t:
                 continue
             w = self.d.textlength(t, font=f)
-            while w > (b - a) - 8 and len(t) > 3:  # never run into the next column
+            room = (b - a) - 8
+            if w > room and self.im is not None:  # squeeze it narrower to fit its column
+                asc, desc = f.getmetrics()
+                tmp = Image.new("RGBA", (int(w) + 4, asc + desc), (255, 255, 255, 0))
+                ImageDraw.Draw(tmp).text((0, asc), t, font=f, fill=colour, anchor="ls")
+                tmp = tmp.resize((int(room), asc + desc), Image.LANCZOS)
+                x = a + 4 if al == "l" else a + (b - a - room) / 2
+                self.im.paste(tmp, (int(x), int(base - asc)), tmp)
+                continue
+            while w > room and len(t) > 3:  # never run into the next column
                 t = t[:-2] + "…"
                 w = self.d.textlength(t, font=f)
             x = a + 4 if al == "l" else a + (b - a - w) / 2
@@ -188,44 +198,24 @@ def send(subject: str, body: str, files: list[Path]) -> str:
     return f"emailed to {to}"
 
 
-HEAD_FONTS = ["/usr/share/fonts/truetype/google-fonts/ofl/anton/Anton-Regular.ttf",
-              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
-YOUTH_TEMPLATE = ROOT / "static" / "for_the_record_youth.png"  # optional: a template with real headers
-
-
-def youth_header_font() -> tuple[str, bool]:
-    """The magazine's header font if it's among the Drive fonts (any file that isn't Stem), else Anton."""
-    if FONT_DIR.exists():
-        for p in sorted(FONT_DIR.iterdir()):
-            if p.suffix.lower() in (".otf", ".ttf") and "stem" not in p.name.lower():
-                return str(p), True
-    for p in HEAD_FONTS:
-        if os.path.exists(p):
-            return p, False
-    raise FileNotFoundError("no header font")
+YOUTH_TEMPLATE = ROOT / "static" / "for_the_record_youth.png"  # "U21 & U18 RECORD", headers only
+# Each section keeps its own box on the youth page, whatever its length: rows are spread to fill it.
+YOUTH_BOXES = {  # (left, top, right, bottom)
+    "u21_fixtures": (85, 368, 1381, 1222), "u18_fixtures": (1478, 380, 2775, 1222),
+    "u21_table": (85, 1442, 1381, 2180), "u18_table": (1478, 1442, 2775, 2180),
+    "u21_stats": (85, 2392, 1381, 3762), "u18_stats": (1478, 2392, 2775, 3762),
+}
+YOUTH_SIZE = 40          # type size every section is drawn at, before it's stretched to its box
+YOUTH_ROW = YOUTH_SIZE * 1.6
 
 
 def render_youth(rows: list[dict[str, Any]], tables: dict[str, list[dict[str, Any]]],
                  stats: dict[str, list[dict[str, Any]]], out_dir: Path) -> Path:
-    """U21 and U18 fixtures, results, tables and goals & appearances on one page, laid out like the
-    first team's: fixtures down the left with U18 stats under them, tables and U21 stats on the right."""
-    from bulletin_pack.workbook import dev_competition
+    """The U21 & U18 Record page: U21 down the left, U18 down the right, each with fixtures and
+    results, the league table and player stats, every section stretched to fill its box."""
     fonts = {w: find_font(w)[0] for w in ("regular", "bold")}
-    im = Image.open(TEMPLATE).convert("RGB")
+    im = Image.open(YOUTH_TEMPLATE).convert("RGB")
     d = ImageDraw.Draw(im)
-    d.rectangle([63, 200, 1506, 3780], fill="white")  # keep the masthead, red bars, divider and rule
-    d.rectangle([1511, 200, 2786, 3780], fill="white")
-    head_path, _ = youth_header_font()
-    head = ImageFont.truetype(head_path, 118)
-
-    def header(x: int, y: int, text: str) -> int:
-        tmp = Image.new("RGB", (2400, 160), "black")
-        td = ImageDraw.Draw(tmp)
-        w = td.textlength(text, font=head)
-        td.text((20, 80), text, font=head, fill="white", anchor="lm")
-        tmp = tmp.crop((0, 0, int(w) + 40, 160)).resize((int((w + 40) * 0.72), 138))
-        im.paste(tmp, (x, y))
-        return y + 138
 
     def fixtures(team: str) -> list[list[Any]]:
         out = []
@@ -234,41 +224,43 @@ def render_youth(rows: list[dict[str, Any]], tables: dict[str, list[dict[str, An
                 continue
             dd = date.fromisoformat(r["date"])
             out.append([f"{dd:%a}", f"{dd:%d/%m/%y}", r["opponent"], r["side"],
-                        dev_competition(r, {}).split(" ", 1)[1], score_text(r, "-")])
+                        short_competition(r["competition"], {}), score_text(r, "-")])
         return out
 
-    def table(t: list[dict[str, Any]]) -> list[list[Any]]:
-        return [["", "", "P", "W", "D", "L", "GD", "Pts"]] + [
+    def table(title: str, t: list[dict[str, Any]]) -> list[list[Any]]:
+        return [["Pos", title, "P", "W", "D", "L", "GD", "Pts"]] + [
             [x["pos"], style.club_name(x["club"]), x["p"], x["w"], x["d"], x["l"], x["gd"], x["pts"]] for x in t]
 
     def players(ps: list[dict[str, Any]]) -> list[list[Any]]:
         return [["Player", "Start", "Sub", "Total apps", "Goals"]] + [
             [p["name"], p["start"], p["sub"], p["apps"], p["goals"] or ""] for p in ps]
 
-    fx_cols = [(0.9, "l"), (2.0, "l"), (4.3, "l"), (0.6, "c"), (6.0, "l"), (1.3, "c")]
+    fx_cols = [(0.9, "l"), (1.6, "l"), (3.9, "l"), (0.5, "c"), (4.8, "l"), (1.0, "c")]
     tb_cols = [(0.9, "c"), (5.2, "l")] + [(1.0, "c")] * 4 + [(1.1, "c"), (1.1, "c")]
     st_cols = [(4.4, "l"), (1.4, "c"), (1.4, "c"), (2.0, "c"), (1.4, "c")]
-    left = [("UNDER 21 FIXTURES & RESULTS", fixtures("Under 21s"), fx_cols, False),
-            ("UNDER 18 FIXTURES & RESULTS", fixtures("Under 18s"), fx_cols, False),
-            ("UNDER 18 GOALS & APPEARANCES", players(stats.get("Under 18s", [])), st_cols, True)]
-    right = [("UNDER 21 LEAGUE TABLE", table(tables.get("u21", [])), tb_cols, True),
-             ("UNDER 18 LEAGUE TABLE", table(tables.get("u18", [])), tb_cols, True),
-             ("UNDER 21 GOALS & APPEARANCES", players(stats.get("Under 21s", [])), st_cols, True)]
-    gap, hdr = 60, 138 + 30
-    most = max(sum(len(sec[1]) for sec in col) for col in (left, right))
-    rowh = min((3755 - 215 - 2 * gap - 3 * hdr) / max(most, 1), PT * 1.75)
-    size = int(min(PT, rowh * 0.62))
-    for x0, x1, hx, col in ((95, 1475, 63, left), (1545, 2755, 1512, right)):
-        y = 215
-        for title, body, cols, has_head in col:
-            y = header(hx, y, title) + 30
-            g = Grid(d, (x0, y, x1, int(y + rowh * len(body))), cols, len(body), fonts, size)
-            for i, r in enumerate(body):
-                ours = len(r) == 8 and str(r[1]).lower() == "fraserburgh"
-                g.row(i, r, bold=has_head and i == 0, colour=RED if ours else BLACK)
-            y = int(y + rowh * len(body) + gap)
+    sections = [
+        ("u21_fixtures", fixtures("Under 21s"), fx_cols, False),
+        ("u18_fixtures", fixtures("Under 18s"), fx_cols, False),
+        ("u21_table", table("Under 21", tables.get("u21", [])), tb_cols, True),
+        ("u18_table", table("Under 18", tables.get("u18", [])), tb_cols, True),
+        ("u21_stats", players(stats.get("Under 21s", [])), st_cols, True),
+        ("u18_stats", players(stats.get("Under 18s", [])), st_cols, True),
+    ]
+    for key, body, cols, has_head in sections:
+        if not body:
+            continue
+        x0, y0, x1, y1 = YOUTH_BOXES[key]
+        # draw at a natural size, then stretch (or squash) the section vertically to fill its box:
+        # the lettering keeps its width and grows taller or shorter, as on the magazine page
+        sec = Image.new("RGB", (x1 - x0, int(YOUTH_ROW * len(body))), "white")
+        sd = ImageDraw.Draw(sec)
+        g = Grid(sd, (0, 0, x1 - x0, sec.height), cols, len(body), fonts, YOUTH_SIZE, stretch=True, image=sec)
+        for i, r in enumerate(body):
+            ours = len(r) == 8 and str(r[1]).lower() == "fraserburgh"
+            g.row(i, r, bold=has_head and i == 0, colour=RED if ours else BLACK)
+        im.paste(sec.resize((x1 - x0, y1 - y0), Image.LANCZOS), (x0, y0))
     out_dir.mkdir(parents=True, exist_ok=True)
-    png = out_dir / "For the Record U21 U18.png"
+    png = out_dir / "U21 and U18 Record.png"
     im.save(png)
     im.save(png.with_suffix(".pdf"), resolution=im.width / (210 / 25.4))
     return png
@@ -303,6 +295,7 @@ def main(argv: list[str] | None = None) -> int:
     season = schedule.season_of(today)
     players = thebroch.scrape_season_stats(season)
     png, pdf, stem = render(rows, table, players, config.get("workbook_competitions", {}), OUT)
+    # (the first-team page stays as it was; the youth page fills fixed boxes)
     files = [pdf, png]
     youth_note = ""
     try:
@@ -312,6 +305,16 @@ def main(argv: list[str] | None = None) -> int:
         files += [ypng.with_suffix(".pdf"), ypng]
     except Exception as exc:  # noqa: BLE001  (the first-team page still goes)
         youth_note = f"The U21/U18 page couldn't be made this time ({type(exc).__name__}: {str(exc)[:120]})."
+    # the latest player and staff sponsors graphic, from the broch-squad-sponsors repo
+    sponsor_note = ""
+    try:
+        resp = thebroch.requests.get(config["sponsors_graphic_url"], timeout=60)
+        resp.raise_for_status()
+        sp_png = OUT / "Squad Sponsors.png"
+        sp_png.write_bytes(resp.content)
+        files.append(sp_png)
+    except Exception as exc:  # noqa: BLE001
+        sponsor_note = f"The squad sponsors graphic couldn't be fetched this time ({type(exc).__name__})."
     if not games:  # --force with no home game coming: name the next one, if any
         games = [r for r in schedule.first_team(rows) if r["side"] == "H" and r.get("ffc") is None
                  and date.fromisoformat(r["date"]) > today][:1]
@@ -325,8 +328,9 @@ def main(argv: list[str] | None = None) -> int:
             f"Up to date after {upto}.", "",
             f"First team: {len(fixture_lines(rows, {}))} fixtures and results, {len(table)} clubs in the table, "
             f"{len(players)} players in goals & appearances.",
-            "U21/U18: fixtures and results, both league tables, and both squads' goals & appearances."
-            if not youth_note else youth_note]
+            "U21 & U18 Record: both sides' fixtures and results, league tables and player stats."
+            if not youth_note else youth_note,
+            "Squad Sponsors: the latest player and staff sponsors graphic." if not sponsor_note else sponsor_note]
     if not stem:
         body += ["", "Stem wasn't found, so these are drawn in Inter. Put the Stem font files in the "
                      "'fonts' folder of the Bulletin's Google Drive folder and later ones will use it."]

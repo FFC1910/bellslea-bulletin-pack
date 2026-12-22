@@ -226,9 +226,12 @@ the daily run fills in two pages and emails them as PDFs and PNGs:
 
 - **First team**, on the template `static/for_the_record.png`: the season's fixtures and results,
   the Highland League table (Fraserburgh in red) and goals and appearances.
-- **U21/U18**: both sides' fixtures and results, both league tables and both squads' goals and
-  appearances. Its section headers are drawn in the magazine's header font if that font is in the
-  Drive `fonts` folder, otherwise in Anton.
+- **U21 & U18 Record**, on `static/for_the_record_youth.png`: U21 down the left, U18 down the
+  right, each with fixtures and results, the league table and player stats. Every section keeps
+  its own box whatever its length, stretched or squashed vertically to fill it (the lettering keeps its width).
+
+The same email carries the latest player and staff sponsors graphic, taken from
+FFC1910/broch-squad-sponsors (`output/squad-sponsors.png`).
 
 To make and send them now, run the workflow with **stats_page** ticked.
 
