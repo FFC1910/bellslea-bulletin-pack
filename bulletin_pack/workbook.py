@@ -22,7 +22,8 @@ from typing import Any
 
 from odf.number import DateStyle, Day, Month, Text as NText, Year
 from odf.opendocument import OpenDocumentSpreadsheet
-from odf.style import FontFace, Style, TableCellProperties, TableColumnProperties, TextProperties
+from odf.style import (FontFace, ParagraphProperties, Style, TableCellProperties, TableColumnProperties,
+                       TextProperties)
 from odf.table import Table, TableCell, TableColumn, TableRow
 from odf.text import P
 
@@ -62,16 +63,23 @@ def score_text(row: dict[str, Any], unplayed: str) -> str:
 
 
 FONT = "Stem"  # the magazine's font
+FIXTURE_ALIGN = "lllclc"  # day, date, opponent, H/A (centred), competition, score (centred)
+STATS_ALIGN = "lcccc"     # player, then starts, subs, total and goals centred
 
 
 class Book:
+    """Cells in Stem 9pt, normal weight, as the hand-kept workbook. Sheets marked `lined` get the
+    dotted line under every filled row, left-aligned or centred column by column."""
+
     def __init__(self, font: str = FONT) -> None:
         self.doc = OpenDocumentSpreadsheet()
         self.doc.fontfacedecls.addElement(FontFace(name=font, fontfamily=font, fontfamilygeneric="swiss",
                                                    fontpitch="variable"))
         # every cell uses the Default cell style, so setting its font sets the whole workbook's
         default = Style(name="Default", family="table-cell")
-        default.addElement(TextProperties(fontname=font, fontnameasian=font, fontnamecomplex=font))
+        default.addElement(TextProperties(fontname=font, fontnameasian=font, fontnamecomplex=font,
+                                          fontsize="9pt", fontsizeasian="9pt", fontsizecomplex="9pt",
+                                          fontweight="normal", fontweightasian="normal", fontweightcomplex="normal"))
         self.doc.styles.addElement(default)
         ds = DateStyle(name="ddmmyy")
         ds.addElement(Day(style="long"))
@@ -80,14 +88,8 @@ class Book:
         ds.addElement(NText(text="/"))
         ds.addElement(Year())
         self.doc.automaticstyles.addElement(ds)
-        self.date_style = Style(name="datecell", family="table-cell", datastylename="ddmmyy",
-                                parentstylename="Default")
-        self.doc.automaticstyles.addElement(self.date_style)
-        self.bold = Style(name="bold", family="table-cell", parentstylename="Default")
-        self.bold.addElement(TextProperties(fontweight="bold"))
-        self.bold.addElement(TableCellProperties())
-        self.doc.automaticstyles.addElement(self.bold)
         self.cols: dict[str, Style] = {}
+        self.cell_styles: dict[tuple, Style] = {}
 
     def col_style(self, width_cm: float) -> Style:
         key = f"col{int(width_cm * 10)}"
@@ -98,30 +100,53 @@ class Book:
             self.cols[key] = s
         return self.cols[key]
 
-    def sheet(self, name: str, rows: list[list[Any]], widths: list[float], bold_rows: set[int] | None = None) -> None:
+    def style(self, align: str = "l", bold: bool = False, lined: bool = False, is_date: bool = False) -> Style:
+        key = (align, bold, lined, is_date)
+        if key not in self.cell_styles:
+            kw = {"datastylename": "ddmmyy"} if is_date else {}
+            st = Style(name=f"ce_{align}{'b' if bold else ''}{'l' if lined else ''}{'d' if is_date else ''}",
+                       family="table-cell", parentstylename="Default", **kw)
+            props = {"verticalalign": "middle"}
+            if lined:
+                props["borderbottom"] = "0.74pt dotted #000000"
+            st.addElement(TableCellProperties(**props))
+            st.addElement(ParagraphProperties(textalign="center" if align == "c" else "start"))
+            if bold:
+                st.addElement(TextProperties(fontweight="bold", fontweightasian="bold", fontweightcomplex="bold"))
+            self.doc.automaticstyles.addElement(st)
+            self.cell_styles[key] = st
+        return self.cell_styles[key]
+
+    def sheet(self, name: str, rows: list[list[Any]], widths: list[float], bold_rows: set[int] | None = None,
+              align: str = "", lined: bool = False) -> None:
+        """`align` gives each column 'l' (left) or 'c' (centred); `lined` puts the dotted line under
+        every row that has something in it, across the full width of the sheet's columns."""
         t = Table(name=name)
         for w in widths:
             t.addElement(TableColumn(stylename=self.col_style(w)))
         for i, row in enumerate(rows):
+            filled = any(v not in (None, "") for v in row)
+            cells = list(row) + [""] * (len(widths) - len(row)) if (lined and filled) else list(row)
             tr = TableRow()
-            for v in row:
-                tr.addElement(self.cell(v, bold=bool(bold_rows and i in bold_rows)))
+            for j, v in enumerate(cells):
+                col_align = align[j] if j < len(align) else "l"
+                tr.addElement(self.cell(v, self.style(col_align, bool(bold_rows and i in bold_rows),
+                                                      lined and filled, isinstance(v, date))))
             t.addElement(tr)
         self.doc.spreadsheet.addElement(t)
 
-    def cell(self, v: Any, bold: bool = False) -> TableCell:
-        kw = {"stylename": self.bold} if bold else {}
+    def cell(self, v: Any, st: Style) -> TableCell:
         if v is None or v == "":
-            return TableCell(**kw)
+            return TableCell(stylename=st)
         if isinstance(v, date):
-            c = TableCell(valuetype="date", datevalue=v.isoformat(), stylename=self.date_style)
+            c = TableCell(valuetype="date", datevalue=v.isoformat(), stylename=st)
             c.addElement(P(text=f"{v:%d/%m/%y}"))
             return c
         if isinstance(v, (int, float)) and not isinstance(v, bool):
-            c = TableCell(valuetype="float", value=v, **kw)
+            c = TableCell(valuetype="float", value=v, stylename=st)
             c.addElement(P(text=str(v)))
             return c
-        c = TableCell(valuetype="string", **kw)
+        c = TableCell(valuetype="string", stylename=st)
         c.addElement(P(text=str(v)))
         return c
 
@@ -207,8 +232,8 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
 
     fixture_widths = [1.2, 2.0, 4.6, 0.8, 5.6, 2.4]
     stats_widths = [4.4, 1.4, 1.4, 2.0, 1.4]
-    book.sheet("First Team", fixtures("First Team"), fixture_widths)
-    book.sheet("First Team stats", stats(players), stats_widths, bold_rows={0})
+    book.sheet("First Team", fixtures("First Team"), fixture_widths, align=FIXTURE_ALIGN, lined=True)
+    book.sheet("First Team stats", stats(players), stats_widths, bold_rows={0}, align=STATS_ALIGN, lined=True)
 
     # Tables: Highland League at row 1, Under 21 from row 22 and Under 18 from row 34 as in the
     # hand-kept file, moved down if a table above is longer, always with a blank row between
@@ -218,7 +243,8 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
         tables += [[]] * max(at - len(tables), 1)
         heads.add(len(tables))
         tables += table_block(title, rows_, "Pos")
-    book.sheet("Tables", tables, [1.0, 4.6, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2], bold_rows=heads)
+    book.sheet("Tables", tables, [1.0, 4.6, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2], bold_rows=heads, align="clcccccc",
+               lined=True)
 
     dev: list[list[Any]] = []
     heads = set()
@@ -233,12 +259,13 @@ def build_workbook(path: str, rows: list[dict[str, Any]], players: list[dict[str
             dev.append([f"{d:%B}"])
         dev.append([f"{d:%a} {style.ordinal(d.day)}", r["opponent"], r["side"], dev_competition(r, names),
                     score_text(r, "")])
-    book.sheet("Dev Teams", dev, [2.2, 4.6, 0.8, 6.0, 3.0], bold_rows=heads)
+    book.sheet("Dev Teams", dev, [2.2, 4.6, 0.8, 6.0, 3.0], bold_rows=heads, align="llclc", lined=True)
 
     youth_stats = youth_stats or {}
     for team, short in (("Under 21s", "U21"), ("Under 18s", "U18")):
-        book.sheet(short, fixtures(team), fixture_widths)
-        book.sheet(f"{short} stats", stats(youth_stats.get(team, [])), stats_widths, bold_rows={0})
+        book.sheet(short, fixtures(team), fixture_widths, align=FIXTURE_ALIGN, lined=True)
+        book.sheet(f"{short} stats", stats(youth_stats.get(team, [])), stats_widths, bold_rows={0},
+                   align=STATS_ALIGN, lined=True)
 
     if roundup_detail and (roundup_detail.get("text") or roundup_detail.get("games")):
         rd = roundup_detail
