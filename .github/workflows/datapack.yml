@@ -48,7 +48,7 @@ on:
         required: false
         default: false
       stats_page:
-        description: 'Make and email the For the Record stats page now (it goes by itself on the Monday after a first-team match)'
+        description: 'Make and email the For the Record pages now (they go by themselves on the Monday before a first-team home game)'
         type: boolean
         required: false
         default: false
@@ -222,8 +222,8 @@ jobs:
           path: output/bulletin-*-datapack/
           retention-days: 30
 
-      # The For the Record page (fixtures and results, league table, goals and appearances), emailed
-      # on the Monday after each first-team match. It runs whatever happened above.
+      # The For the Record pages (first team, and U21/U18), emailed on the Monday before each
+      # first-team home game for the programme. It runs whatever happened above.
       - name: For the Record page
         if: always() && github.event.inputs.check_drive != 'true' && (github.event_name == 'schedule' || github.event.inputs.stats_page == 'true')
         id: stats_page

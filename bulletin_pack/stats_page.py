@@ -1,10 +1,11 @@
-"""The "For the Record" stats page, filled in on the Monday after each first-team match and emailed.
+"""The "For the Record" stats pages, filled in and emailed on the Monday before each first-team home
+game, for the programme: the first team's page and a combined U21/U18 page.
 
 The template (static/for_the_record.png) is the page with only its headers. This draws the first
 team's fixtures and results down the left, the Highland League table top right and goals and
 appearances below it: Stem, a dotted line under every row, Fraserburgh's table row in red.
 
-    python bulletin_pack/stats_page.py               # only on the Monday after a first-team match
+    python bulletin_pack/stats_page.py               # only on the Monday before a first-team home game
     python bulletin_pack/stats_page.py --force       # make it now
     python bulletin_pack/stats_page.py --date 2026-12-21
 
@@ -64,12 +65,13 @@ def find_font(weight: str) -> tuple[str, bool]:
 
 
 def due(rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
-    """The first-team games played in the week up to yesterday, if today is a Monday."""
+    """The first-team home games in the coming week (Tuesday to the next Monday), if today is a
+    Monday: the pages go in that game's programme."""
     if today.weekday() != 0:
         return []
-    start = today - timedelta(days=6)
     return [r for r in schedule.first_team(rows)
-            if r.get("ffc") is not None and start <= date.fromisoformat(r["date"]) < today]
+            if r["side"] == "H" and r.get("ffc") is None
+            and today < date.fromisoformat(r["date"]) <= today + timedelta(days=7)]
 
 
 def fixture_lines(rows: list[dict[str, Any]], names: dict[str, str]) -> list[list[str]]:
@@ -186,6 +188,92 @@ def send(subject: str, body: str, files: list[Path]) -> str:
     return f"emailed to {to}"
 
 
+HEAD_FONTS = ["/usr/share/fonts/truetype/google-fonts/ofl/anton/Anton-Regular.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+YOUTH_TEMPLATE = ROOT / "static" / "for_the_record_youth.png"  # optional: a template with real headers
+
+
+def youth_header_font() -> tuple[str, bool]:
+    """The magazine's header font if it's among the Drive fonts (any file that isn't Stem), else Anton."""
+    if FONT_DIR.exists():
+        for p in sorted(FONT_DIR.iterdir()):
+            if p.suffix.lower() in (".otf", ".ttf") and "stem" not in p.name.lower():
+                return str(p), True
+    for p in HEAD_FONTS:
+        if os.path.exists(p):
+            return p, False
+    raise FileNotFoundError("no header font")
+
+
+def render_youth(rows: list[dict[str, Any]], tables: dict[str, list[dict[str, Any]]],
+                 stats: dict[str, list[dict[str, Any]]], out_dir: Path) -> Path:
+    """U21 and U18 fixtures, results, tables and goals & appearances on one page, laid out like the
+    first team's: fixtures down the left with U18 stats under them, tables and U21 stats on the right."""
+    from bulletin_pack.workbook import dev_competition
+    fonts = {w: find_font(w)[0] for w in ("regular", "bold")}
+    im = Image.open(TEMPLATE).convert("RGB")
+    d = ImageDraw.Draw(im)
+    d.rectangle([63, 200, 1506, 3780], fill="white")  # keep the masthead, red bars, divider and rule
+    d.rectangle([1511, 200, 2786, 3780], fill="white")
+    head_path, _ = youth_header_font()
+    head = ImageFont.truetype(head_path, 118)
+
+    def header(x: int, y: int, text: str) -> int:
+        tmp = Image.new("RGB", (2400, 160), "black")
+        td = ImageDraw.Draw(tmp)
+        w = td.textlength(text, font=head)
+        td.text((20, 80), text, font=head, fill="white", anchor="lm")
+        tmp = tmp.crop((0, 0, int(w) + 40, 160)).resize((int((w + 40) * 0.72), 138))
+        im.paste(tmp, (x, y))
+        return y + 138
+
+    def fixtures(team: str) -> list[list[Any]]:
+        out = []
+        for r in rows:
+            if r["team"] != team or r.get("status") in SKIP:
+                continue
+            dd = date.fromisoformat(r["date"])
+            out.append([f"{dd:%a}", f"{dd:%d/%m/%y}", r["opponent"], r["side"],
+                        dev_competition(r, {}).split(" ", 1)[1], score_text(r, "-")])
+        return out
+
+    def table(t: list[dict[str, Any]]) -> list[list[Any]]:
+        return [["", "", "P", "W", "D", "L", "GD", "Pts"]] + [
+            [x["pos"], style.club_name(x["club"]), x["p"], x["w"], x["d"], x["l"], x["gd"], x["pts"]] for x in t]
+
+    def players(ps: list[dict[str, Any]]) -> list[list[Any]]:
+        return [["Player", "Start", "Sub", "Total apps", "Goals"]] + [
+            [p["name"], p["start"], p["sub"], p["apps"], p["goals"] or ""] for p in ps]
+
+    fx_cols = [(0.9, "l"), (2.0, "l"), (4.3, "l"), (0.6, "c"), (6.0, "l"), (1.3, "c")]
+    tb_cols = [(0.9, "c"), (5.2, "l")] + [(1.0, "c")] * 4 + [(1.1, "c"), (1.1, "c")]
+    st_cols = [(4.4, "l"), (1.4, "c"), (1.4, "c"), (2.0, "c"), (1.4, "c")]
+    left = [("UNDER 21 FIXTURES & RESULTS", fixtures("Under 21s"), fx_cols, False),
+            ("UNDER 18 FIXTURES & RESULTS", fixtures("Under 18s"), fx_cols, False),
+            ("UNDER 18 GOALS & APPEARANCES", players(stats.get("Under 18s", [])), st_cols, True)]
+    right = [("UNDER 21 LEAGUE TABLE", table(tables.get("u21", [])), tb_cols, True),
+             ("UNDER 18 LEAGUE TABLE", table(tables.get("u18", [])), tb_cols, True),
+             ("UNDER 21 GOALS & APPEARANCES", players(stats.get("Under 21s", [])), st_cols, True)]
+    gap, hdr = 60, 138 + 30
+    most = max(sum(len(sec[1]) for sec in col) for col in (left, right))
+    rowh = min((3755 - 215 - 2 * gap - 3 * hdr) / max(most, 1), PT * 1.75)
+    size = int(min(PT, rowh * 0.62))
+    for x0, x1, hx, col in ((95, 1475, 63, left), (1545, 2755, 1512, right)):
+        y = 215
+        for title, body, cols, has_head in col:
+            y = header(hx, y, title) + 30
+            g = Grid(d, (x0, y, x1, int(y + rowh * len(body))), cols, len(body), fonts, size)
+            for i, r in enumerate(body):
+                ours = len(r) == 8 and str(r[1]).lower() == "fraserburgh"
+                g.row(i, r, bold=has_head and i == 0, colour=RED if ours else BLACK)
+            y = int(y + rowh * len(body) + gap)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    png = out_dir / "For the Record U21 U18.png"
+    im.save(png)
+    im.save(png.with_suffix(".pdf"), resolution=im.width / (210 / 25.4))
+    return png
+
+
 def set_output(**values: str) -> None:
     path = os.environ.get("GITHUB_OUTPUT")
     if path:
@@ -198,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     import json
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--date", help="run as if today were this date (YYYY-MM-DD)")
-    ap.add_argument("--force", action="store_true", help="make the page even if it isn't the Monday after a match")
+    ap.add_argument("--force", action="store_true", help="make the pages even if no home game is coming this week")
     ap.add_argument("--email", action="store_true", help="email it (needs the MAIL_* secrets)")
     args = ap.parse_args(argv)
     today = date.fromisoformat(args.date) if args.date else date.today()
@@ -206,27 +294,46 @@ def main(argv: list[str] | None = None) -> int:
     rows = thebroch.match_rows(start, end, "all")
     games = due(rows, today)
     if not games and not args.force:
-        print(f"{today}: no first-team game last week (or not a Monday); no stats page.")
+        print(f"{today}: no first-team home game this week (or not a Monday); no stats pages.")
         set_output(made="false")
         return 0
+    from bulletin_pack import external
     config = json.loads((ROOT / "config.json").read_text("utf-8"))
     table = thebroch.scrape_hfl_table()
-    players = thebroch.scrape_season_stats(schedule.season_of(today))
+    season = schedule.season_of(today)
+    players = thebroch.scrape_season_stats(season)
     png, pdf, stem = render(rows, table, players, config.get("workbook_competitions", {}), OUT)
-    last = games[-1] if games else max((r for r in schedule.first_team(rows) if r.get("ffc") is not None),
-                                       key=lambda r: r["date"], default=None)
-    result = (f"{last['opponent']} ({last['side']}) {last['ffc']}-{last['opp']} on "
-              f"{style.long_date(date.fromisoformat(last['date']))}") if last else "no result yet"
-    body = [f"The For the Record page, up to date after {result}.", "",
-            f"{len(fixture_lines(rows, {}))} fixtures and results, {len(table)} clubs in the table, "
-            f"{len(players)} players in goals & appearances."]
+    files = [pdf, png]
+    youth_note = ""
+    try:
+        tables = {k: external.brochfax_table(k) for k in ("u21", "u18")}
+        stats = {t: thebroch.scrape_season_stats(season, t) for t in ("Under 21s", "Under 18s")}
+        ypng = render_youth(rows, tables, stats, OUT)
+        files += [ypng.with_suffix(".pdf"), ypng]
+    except Exception as exc:  # noqa: BLE001  (the first-team page still goes)
+        youth_note = f"The U21/U18 page couldn't be made this time ({type(exc).__name__}: {str(exc)[:120]})."
+    if not games:  # --force with no home game coming: name the next one, if any
+        games = [r for r in schedule.first_team(rows) if r["side"] == "H" and r.get("ffc") is None
+                 and date.fromisoformat(r["date"]) > today][:1]
+    nxt = (f"{games[0]['opponent']} on {style.long_date(date.fromisoformat(games[0]['date']))}"
+           if games else "no home game")
+    played = [r for r in schedule.first_team(rows) if r.get("ffc") is not None]
+    last = max(played, key=lambda r: r["date"]) if played else None
+    upto = (f"{last['opponent']} ({last['side']}) {last['ffc']}-{last['opp']}" if last else "no results yet")
+    result = nxt
+    body = [f"The For the Record pages for the programme v {nxt}.",
+            f"Up to date after {upto}.", "",
+            f"First team: {len(fixture_lines(rows, {}))} fixtures and results, {len(table)} clubs in the table, "
+            f"{len(players)} players in goals & appearances.",
+            "U21/U18: fixtures and results, both league tables, and both squads' goals & appearances."
+            if not youth_note else youth_note]
     if not stem:
-        body += ["", "Stem wasn't found, so this one is drawn in Inter. Put the Stem font files in the "
+        body += ["", "Stem wasn't found, so these are drawn in Inter. Put the Stem font files in the "
                      "'fonts' folder of the Bulletin's Google Drive folder and later ones will use it."]
     print("\n".join(body))
     set_output(made="true")
     if args.email:
-        status = send(f"For the Record – after {result}", "\n".join(body) + "\n", [pdf, png])
+        status = send(f"For the Record – programme v {result}", "\n".join(body) + "\n", files)
         print(status)
         if status.startswith("not emailed"):
             print(f"::warning::For the Record page {status}.")

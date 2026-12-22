@@ -219,12 +219,18 @@ python bulletin_pack/build.py --date 2026-12-21 --dry-run   # build as if it wer
 python -m unittest discover -s bulletin_pack -p 'test_*.py'
 ```
 
-## For the Record page (emailed weekly)
+## For the Record pages (emailed for the programme)
 
-On the Monday after any week with a first-team game, the daily run fills in the For the Record
-template (`static/for_the_record.png`) with the season's fixtures and results, the Highland League
-table (Fraserburgh in red) and goals and appearances, and emails it as a PDF and a PNG.
-To make and send one now, run the workflow with **stats_page** ticked.
+On the Monday before each first-team home game (any day from Tuesday to the following Monday),
+the daily run fills in two pages and emails them as PDFs and PNGs:
+
+- **First team**, on the template `static/for_the_record.png`: the season's fixtures and results,
+  the Highland League table (Fraserburgh in red) and goals and appearances.
+- **U21/U18**: both sides' fixtures and results, both league tables and both squads' goals and
+  appearances. Its section headers are drawn in the magazine's header font if that font is in the
+  Drive `fonts` folder, otherwise in Anton.
+
+To make and send them now, run the workflow with **stats_page** ticked.
 
 Email uses three repository secrets: `MAIL_USERNAME` (the Gmail address it sends from),
 `MAIL_PASSWORD` (a Gmail *app password* for that address, not its normal password) and `MAIL_TO`

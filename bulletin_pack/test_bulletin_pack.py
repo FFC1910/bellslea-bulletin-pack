@@ -491,13 +491,17 @@ if __name__ == "__main__":
 
 
 class StatsPageTests(unittest.TestCase):
-    def test_due_only_on_monday_after_a_played_first_team_game(self):
+    def test_due_on_the_monday_before_a_first_team_home_game(self):
         from bulletin_pack import stats_page
-        rows = [{"team": "First Team", "date": "2026-12-19", "ffc": 2, "opp": 1, "status": ""},
-                {"team": "Under 21s", "date": "2027-01-02", "ffc": 1, "opp": 0, "status": ""},
-                {"team": "First Team", "date": "2027-01-09", "ffc": None, "opp": None, "status": ""}]
-        self.assertEqual(len(stats_page.due(rows, date(2026, 12, 21))), 1)   # Monday after Keith
-        self.assertEqual(stats_page.due(rows, date(2026, 12, 22)), [])       # Tuesday
-        self.assertEqual(stats_page.due(rows, date(2026, 12, 28)), [])       # no game that week
-        self.assertEqual(stats_page.due(rows, date(2027, 1, 4)), [])         # only a U21 game
-        self.assertEqual(stats_page.due(rows, date(2027, 1, 11)), [])        # game not played yet
+        rows = [{"team": "First Team", "date": "2026-12-19", "side": "A", "ffc": 2, "opp": 1, "status": ""},
+                {"team": "First Team", "date": "2027-01-09", "side": "H", "ffc": None, "opp": None, "status": ""},
+                {"team": "First Team", "date": "2027-01-23", "side": "A", "ffc": None, "opp": None, "status": ""},
+                {"team": "Under 21s", "date": "2027-01-18", "side": "H", "ffc": None, "opp": None, "status": ""},
+                {"team": "First Team", "date": "2027-02-01", "side": "H", "ffc": None, "opp": None, "status": ""}]
+        self.assertEqual([r["date"] for r in stats_page.due(rows, date(2027, 1, 4))], ["2027-01-09"])
+        self.assertEqual(stats_page.due(rows, date(2027, 1, 5)), [])     # Tuesday
+        self.assertEqual(stats_page.due(rows, date(2027, 1, 18)), [])    # away week; U21 home doesn't count
+        self.assertEqual(stats_page.due(rows, date(2027, 1, 11)), [])    # no game that week
+        # a Monday home game is covered the Monday before
+        self.assertEqual([r["date"] for r in stats_page.due(rows, date(2027, 1, 25))], ["2027-02-01"])
+        self.assertEqual(stats_page.due(rows, date(2027, 2, 1)), [])
