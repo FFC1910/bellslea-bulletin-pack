@@ -463,7 +463,8 @@ class Pack(unittest.TestCase):
             import workbook
             rows_, heads = workbook.match_action_rows(games)
             self.assertEqual(rows_[1], ["Score block", "INVERGORDON", 0, 7, "FRASERBURGH"])
-            self.assertIn(["Goals", "15’ Logan Watt"], rows_)
+            i = rows_.index(["", "Goals"], rows_.index(["2. Fraserburgh 2-1 Formartine United"]))
+            self.assertEqual(rows_[i + 1], ["", "15’ Logan Watt"])
             with (pack / "history_match.csv").open(encoding="utf-8") as fh:
                 hist = next(csv.DictReader(fh))
             self.assertEqual((hist["competition"], hist["score"], hist["side"]),

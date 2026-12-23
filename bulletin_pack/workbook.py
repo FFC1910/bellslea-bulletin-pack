@@ -175,8 +175,10 @@ def match_action_rows(games: list[dict[str, Any]]) -> tuple[list[list[Any]], set
     heads: set[int] = set()
 
     def listed(label: str, items: list[str]) -> None:
-        for i, item in enumerate(items):
-            out.append([label if i == 0 else "", item])
+        # Heading on its own row in column B, then the items under it, ready to copy as one block.
+        out.append(["", label])
+        for item in items:
+            out.append(["", item])
 
     for g in games:
         heads.add(len(out))
