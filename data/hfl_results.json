@@ -175,6 +175,22 @@
    "away": "Brora Rangers",
    "hg": 0,
    "ag": 0
+  },
+  {
+   "date": "2026-12-23",
+   "competition": "Breedon Highland Football League",
+   "home": "Huntly",
+   "away": "Formartine United",
+   "hg": 2,
+   "ag": 1
+  },
+  {
+   "date": "2026-12-23",
+   "competition": "Breedon Highland Football League",
+   "home": "Strathspey Thistle",
+   "away": "Banks o' Dee",
+   "hg": 0,
+   "ag": 2
   }
  ]
 }
