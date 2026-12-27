@@ -191,6 +191,38 @@
    "away": "Banks o' Dee",
    "hg": 0,
    "ag": 2
+  },
+  {
+   "date": "2026-12-26",
+   "competition": "Breedon Highland Football League",
+   "home": "Brora Rangers",
+   "away": "Buckie Thistle",
+   "hg": 3,
+   "ag": 1
+  },
+  {
+   "date": "2026-12-26",
+   "competition": "Breedon Highland Football League",
+   "home": "Clachnacuddin",
+   "away": "Rothes",
+   "hg": 8,
+   "ag": 1
+  },
+  {
+   "date": "2026-12-26",
+   "competition": "Breedon Highland Football League",
+   "home": "Deveronvale",
+   "away": "Invergordon",
+   "hg": 0,
+   "ag": 0
+  },
+  {
+   "date": "2026-12-26",
+   "competition": "Breedon Highland Football League",
+   "home": "Lossiemouth",
+   "away": "Keith",
+   "hg": 1,
+   "ag": 0
   }
  ]
 }
